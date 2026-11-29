@@ -1,2 +1,18 @@
+# IDE
 .vscode/
+.idea/
+
+# Logs
 *.log
+
+# Backend Java
+target/
+
+# Frontend React
+node_modules/
+dist/
+
+# Secrets
+.env
+.env.*
+!.env.example

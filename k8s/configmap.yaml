@@ -4,3 +4,5 @@ metadata:
   name: smartcampus-config
 data:
   SPRING_PROFILES_ACTIVE: "dev"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/smartcampus"
+  SPRING_DATASOURCE_USERNAME: "smart"

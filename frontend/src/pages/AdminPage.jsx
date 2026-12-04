@@ -151,6 +151,31 @@ const DEMO_BOOKINGS = [
   },
 ];
 
+const DEMO_BOOKINGS_KEY = 'smartcampus_demo_bookings';
+const DEMO_FACILITIES_KEY = 'smartcampus_demo_facilities';
+
+function readDemoStorage(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore corrupted localStorage
+  }
+  window.localStorage.setItem(key, JSON.stringify(fallback));
+  return fallback;
+}
+
+function writeDemoStorage(key, data) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function readStoredUser() {
   try {
     const raw = window.localStorage.getItem('user');
@@ -189,8 +214,8 @@ export default function AdminPage() {
       setFacilities(Array.isArray(facilitiesRes.data) ? facilitiesRes.data : []);
       setDemoMode(false);
     } catch {
-      setBookings(DEMO_BOOKINGS);
-      setFacilities(DEMO_FACILITIES);
+      setBookings(readDemoStorage(DEMO_BOOKINGS_KEY, DEMO_BOOKINGS));
+      setFacilities(readDemoStorage(DEMO_FACILITIES_KEY, DEMO_FACILITIES));
       setDemoMode(true);
     } finally {
       setLoading(false);
@@ -213,12 +238,14 @@ export default function AdminPage() {
     setBusyId(bookingId);
     setFeedback(null);
     if (demoMode) {
-      setBookings((prev) =>
-        prev.map((b) =>
+      setBookings((prev) => {
+        const updated = prev.map((b) =>
           b.id === bookingId ? { ...b, status: 'CONFIRMED', admin_notes: notes || '' } : b
-        )
-      );
-      setFeedback({ type: 'success', text: `Réservation #${bookingId} confirmée (aperçu local).` });
+        );
+        writeDemoStorage(DEMO_BOOKINGS_KEY, updated);
+        return updated;
+      });
+      setFeedback({ type: 'success', text: `Réservation #${bookingId} confirmée (sauvegardée en local).` });
       setBusyId(null);
       return;
     }
@@ -246,12 +273,14 @@ export default function AdminPage() {
     setBusyId(bookingId);
     setFeedback(null);
     if (demoMode) {
-      setBookings((prev) =>
-        prev.map((b) =>
+      setBookings((prev) => {
+        const updated = prev.map((b) =>
           b.id === bookingId ? { ...b, status: 'REJECTED', admin_notes: notes } : b
-        )
-      );
-      setFeedback({ type: 'success', text: `Réservation #${bookingId} refusée (aperçu local).` });
+        );
+        writeDemoStorage(DEMO_BOOKINGS_KEY, updated);
+        return updated;
+      });
+      setFeedback({ type: 'success', text: `Réservation #${bookingId} refusée (sauvegardée en local).` });
       setBusyId(null);
       return;
     }
@@ -279,14 +308,20 @@ export default function AdminPage() {
     setFeedback(null);
     if (demoMode) {
       if (editingId) {
-        setFacilities((prev) =>
-          prev.map((f) => (f.id === editingId ? { ...f, ...payload } : f))
-        );
-        setFeedback({ type: 'success', text: `Salle « ${payload.name} » mise à jour (aperçu local).` });
+        setFacilities((prev) => {
+          const updated = prev.map((f) => (f.id === editingId ? { ...f, ...payload } : f));
+          writeDemoStorage(DEMO_FACILITIES_KEY, updated);
+          return updated;
+        });
+        setFeedback({ type: 'success', text: `Salle « ${payload.name} » mise à jour (sauvegardée en local).` });
       } else {
-        const nextId = facilities.reduce((max, f) => Math.max(max, Number(f.id) || 0), 0) + 1;
-        setFacilities((prev) => [...prev, { id: nextId, ...payload }]);
-        setFeedback({ type: 'success', text: `Salle « ${payload.name} » ajoutée (aperçu local).` });
+        setFacilities((prev) => {
+          const nextId = prev.reduce((max, f) => Math.max(max, Number(f.id) || 0), 0) + 1;
+          const updated = [...prev, { id: nextId, ...payload }];
+          writeDemoStorage(DEMO_FACILITIES_KEY, updated);
+          return updated;
+        });
+        setFeedback({ type: 'success', text: `Salle « ${payload.name} » ajoutée (sauvegardée en local).` });
       }
       return;
     }
@@ -316,12 +351,14 @@ export default function AdminPage() {
     setFeedback(null);
 
     if (demoMode) {
-      setFacilities((prev) =>
-        prev.map((f) => (f.id === facility.id ? { ...f, is_active: nextActive } : f))
-      );
+      setFacilities((prev) => {
+        const updated = prev.map((f) => (f.id === facility.id ? { ...f, is_active: nextActive } : f));
+        writeDemoStorage(DEMO_FACILITIES_KEY, updated);
+        return updated;
+      });
       setFeedback({
         type: 'success',
-        text: `Salle « ${facility.name} » ${nextActive ? 'réactivée' : 'désactivée'} (aperçu local).`,
+        text: `Salle « ${facility.name} » ${nextActive ? 'réactivée' : 'désactivée'} (sauvegardée en local).`,
       });
       setBusyId(null);
       return;
@@ -347,6 +384,14 @@ export default function AdminPage() {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const handleResetDemo = () => {
+    writeDemoStorage(DEMO_BOOKINGS_KEY, DEMO_BOOKINGS);
+    writeDemoStorage(DEMO_FACILITIES_KEY, DEMO_FACILITIES);
+    setBookings(DEMO_BOOKINGS);
+    setFacilities(DEMO_FACILITIES);
+    setFeedback({ type: 'success', text: 'Données de démonstration réinitialisées.' });
   };
 
   if (isNonAdminUser) {
@@ -382,8 +427,15 @@ export default function AdminPage() {
       {demoMode && (
         <div className="sc-alert sc-alert-info" role="status">
           <span>
-            Mode démonstration interactif : les actions Accepter / Refuser / Gérer les salles fonctionnent localement en attendant l&apos;intégration des API Salles & Réservations.
+            Mode démonstration interactif : les actions Accepter / Refuser / Gérer les salles sont sauvegardées localement (localStorage) en attendant l&apos;intégration des API Salles & Réservations.
           </span>
+          <button
+            type="button"
+            className="sc-btn sc-btn-secondary sc-btn-sm"
+            onClick={handleResetDemo}
+          >
+            Réinitialiser démo
+          </button>
         </div>
       )}
 

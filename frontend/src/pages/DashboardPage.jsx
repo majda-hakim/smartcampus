@@ -125,6 +125,23 @@ const DEMO_BOOKINGS = [
   },
 ];
 
+const DEMO_BOOKINGS_KEY = 'smartcampus_demo_bookings';
+const DEMO_FACILITIES_KEY = 'smartcampus_demo_facilities';
+
+function readDemoStorage(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore corrupted localStorage
+  }
+  window.localStorage.setItem(key, JSON.stringify(fallback));
+  return fallback;
+}
+
 const STATUS_META = {
   CONFIRMED: { label: 'Confirmée', badgeClass: 'sc-badge-confirmed', color: 'var(--sc-success)' },
   PENDING: { label: 'En attente', badgeClass: 'sc-badge-pending', color: 'var(--sc-warning)' },
@@ -171,8 +188,8 @@ export default function DashboardPage() {
         setDemoMode(false);
       } catch {
         if (!active) return;
-        setBookings(DEMO_BOOKINGS);
-        setFacilities(DEMO_FACILITIES);
+        setBookings(readDemoStorage(DEMO_BOOKINGS_KEY, DEMO_BOOKINGS));
+        setFacilities(readDemoStorage(DEMO_FACILITIES_KEY, DEMO_FACILITIES));
         setDemoMode(true);
       } finally {
         if (active) setLoading(false);

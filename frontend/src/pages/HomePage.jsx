@@ -35,6 +35,23 @@ const DEMO_FACILITIES = [
   },
 ];
 
+const DEMO_FACILITIES_KEY = 'smartcampus_demo_facilities';
+
+function readDemoFacilities() {
+  try {
+    const raw = window.localStorage.getItem(DEMO_FACILITIES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.filter((f) => (f.is_active ?? f.isActive) !== false).slice(0, 6);
+      }
+    }
+  } catch {
+    // ignore corrupted localStorage
+  }
+  return DEMO_FACILITIES;
+}
+
 export default function HomePage() {
   const [healthStatus, setHealthStatus] = useState('Vérification...');
   const [facilities, setFacilities] = useState(DEMO_FACILITIES);
@@ -62,6 +79,7 @@ export default function HomePage() {
       })
       .catch(() => {
         if (active) {
+          setFacilities(readDemoFacilities());
           setUsingDemoFacilities(true);
         }
       });

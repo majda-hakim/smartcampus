@@ -1,9 +1,6 @@
 package ma.ensa.config;
 
 import jakarta.persistence.EntityManager;
-import ma.ensa.entity.Booking;
-import ma.ensa.entity.Facility;
-import ma.ensa.entity.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;

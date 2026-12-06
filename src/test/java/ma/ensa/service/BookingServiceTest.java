@@ -1,5 +1,7 @@
 package ma.ensa.service;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import ma.ensa.dto.request.BookingRequest;
 import ma.ensa.dto.request.UpdateBookingRequest;
 import ma.ensa.dto.response.BookingResponse;
@@ -58,6 +60,7 @@ class BookingServiceTest {
 
     @Mock private BookingRepository bookingRepository;
     @Mock private UserRepository userRepository;
+    @Mock private EntityManager entityManager;
     @Mock private ApplicationEventPublisher events;
 
     private BookingService service;
@@ -68,7 +71,7 @@ class BookingServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = spy(new BookingService(bookingRepository, userRepository, events));
+        service = spy(new BookingService(bookingRepository, userRepository, entityManager, events));
         doReturn(NOW).when(service).now();
 
         when(userRepository.getReferenceById(anyLong()))
@@ -101,6 +104,15 @@ class BookingServiceTest {
         }
 
         @Test
+        void verrouilleLaSalleAvantDeControlerLeCreneau() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+
+            service.create(request(f.getId(), TOMORROW, "09:00", "11:00", 5), student);
+
+            verify(entityManager).find(Facility.class, 10L, LockModeType.PESSIMISTIC_WRITE);
+        }
+
+        @Test
         void salleAvecValidation_statutPending() {
             Facility f = givenFacility(facility(10L, 30, true, true));
 
@@ -111,7 +123,7 @@ class BookingServiceTest {
 
         @Test
         void salleInexistante_404() {
-            when(bookingRepository.findFacilityForUpdate(99L)).thenReturn(Optional.empty());
+            when(entityManager.find(Facility.class, 99L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(null);
 
             assertError(() -> service.create(request(99L, TOMORROW, "09:00", "11:00", 5), student),
                     HttpStatus.NOT_FOUND, "Salle introuvable");
@@ -358,7 +370,7 @@ class BookingServiceTest {
 
             assertThat(res.getPurpose()).isEqualTo("Réunion de projet");
             assertThat(res.getStatus()).isEqualTo("confirmed");
-            verify(bookingRepository, never()).findFacilityForUpdate(anyLong());
+            verify(entityManager, never()).find(eq(Facility.class), any(), any(LockModeType.class));
             verify(bookingRepository, never()).findConflicts(anyLong(), any(), any(), any(), any(), any());
         }
 
@@ -494,7 +506,7 @@ class BookingServiceTest {
     // ── Outils ───────────────────────────────────────────────────────────────
 
     private Facility givenFacility(Facility f) {
-        when(bookingRepository.findFacilityForUpdate(f.getId())).thenReturn(Optional.of(f));
+        when(entityManager.find(Facility.class, f.getId(), LockModeType.PESSIMISTIC_WRITE)).thenReturn(f);
         return f;
     }
 

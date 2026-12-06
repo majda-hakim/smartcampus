@@ -5,6 +5,8 @@ import { AuthProvider, ProtectedRoute, useAuth } from './context/AuthContext'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import FacilitiesPage from './pages/FacilitiesPage'
+import BookingPage from './pages/BookingPage'
+import BookingHistory from './components/BookingHistory'
 
 const ROLE_LABELS = { student: 'Étudiant', faculty: 'Enseignant', admin: 'Administrateur' }
 
@@ -31,6 +33,7 @@ function Home() {
         {ROLE_LABELS[user.role] || user.role}
       </p>
       <p><Link to="/facilities">Consulter les salles et disponibilités</Link></p>
+      <p><Link to="/bookings">{user.role === 'admin' ? 'Voir toutes les réservations' : 'Mes réservations'}</Link></p>
       <button onClick={logout}>Se déconnecter</button>
 
       <hr />
@@ -53,6 +56,8 @@ function App() {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
           <Route path="/facilities" element={<ProtectedRoute><FacilitiesPage /></ProtectedRoute>} />
+          <Route path="/book/:facilityId" element={<ProtectedRoute><BookingPage /></ProtectedRoute>} />
+          <Route path="/bookings" element={<ProtectedRoute><BookingHistory /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

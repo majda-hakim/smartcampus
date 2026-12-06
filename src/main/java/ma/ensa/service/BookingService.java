@@ -1,5 +1,7 @@
 package ma.ensa.service;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import ma.ensa.dto.request.BookingRequest;
@@ -60,6 +62,7 @@ public class BookingService {
 
     private final BookingRepository bookingRepository;
     private final UserRepository userRepository;
+    private final EntityManager entityManager;
     private final ApplicationEventPublisher events;
 
     /** Fuseau du campus, pour savoir si un créneau est déjà passé (même valeur que AvailabilityService). */
@@ -272,10 +275,23 @@ public class BookingService {
         return !LocalDateTime.of(booking.getDate(), booking.getStartTime()).isAfter(now());
     }
 
+    /**
+     * Charge la salle en la verrouillant jusqu'à la fin de la transaction
+     * (SELECT ... FOR UPDATE). Deux demandes simultanées sur la même salle sont
+     * ainsi traitées l'une après l'autre : la seconde voit la réservation de la
+     * première et le contrôle de chevauchement la refuse.
+     *
+     * On passe par l'EntityManager et non par une @Query de BookingRepository :
+     * Spring Data JPA 3.5 réécrit "SELECT f FROM Facility f" en "SELECT new Facility()"
+     * quand le type renvoyé n'est pas celui du repository, ce qui échoue.
+     */
     private Facility lockFacility(Long facilityId) {
-        return bookingRepository.findFacilityForUpdate(facilityId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Salle introuvable : " + facilityId));
+        Facility facility = facilityId == null ? null
+                : entityManager.find(Facility.class, facilityId, LockModeType.PESSIMISTIC_WRITE);
+        if (facility == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Salle introuvable : " + facilityId);
+        }
+        return facility;
     }
 
     private Booking findBooking(Long id) {

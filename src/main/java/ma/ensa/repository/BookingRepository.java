@@ -1,11 +1,8 @@
 package ma.ensa.repository;
 
-import jakarta.persistence.LockModeType;
 import ma.ensa.entity.Booking;
-import ma.ensa.entity.Facility;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -60,16 +57,6 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                                 @Param("endTime") LocalTime endTime,
                                 @Param("statuses") Collection<Booking.Status> statuses,
                                 @Param("excludeId") Long excludeId);
-
-    /**
-     * Charge la salle en la verrouillant jusqu'à la fin de la transaction.
-     * Deux demandes simultanées sur la même salle sont ainsi traitées l'une
-     * après l'autre : la seconde voit la réservation de la première et le
-     * contrôle de chevauchement la refuse.
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT f FROM Facility f WHERE f.id = :id")
-    Optional<Facility> findFacilityForUpdate(@Param("id") Long id);
 
     // ── Statistiques ─────────────────────────────────────────────────────────
 

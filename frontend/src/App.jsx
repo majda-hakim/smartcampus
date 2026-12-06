@@ -1,7 +1,14 @@
 import { useState } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import axios from 'axios'
+import { AuthProvider, ProtectedRoute, useAuth } from './context/AuthContext'
+import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
 
-function App() {
+const ROLE_LABELS = { student: 'Étudiant', faculty: 'Enseignant', admin: 'Administrateur' }
+
+function Home() {
+  const { user, logout } = useAuth()
   const [status, setStatus] = useState('Non testé')
 
   const testBackend = async () => {
@@ -18,12 +25,35 @@ function App() {
       <h1>SmartCampus</h1>
       <p>Campus Facility Booking System</p>
 
+      <p>
+        Connecté en tant que <strong>{user.name}</strong> ({user.email}) —{' '}
+        {ROLE_LABELS[user.role] || user.role}
+      </p>
+      <button onClick={logout}>Se déconnecter</button>
+
+      <hr />
+
       <button onClick={testBackend}>
         Tester le backend
       </button>
 
       <p>Backend : {status}</p>
     </div>
+  )
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   )
 }
 

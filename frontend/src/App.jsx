@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
 import axios from 'axios'
 import { AuthProvider, ProtectedRoute, useAuth } from './context/AuthContext'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
+import FacilitiesPage from './pages/FacilitiesPage'
 
 const ROLE_LABELS = { student: 'Étudiant', faculty: 'Enseignant', admin: 'Administrateur' }
 
@@ -29,6 +30,7 @@ function Home() {
         Connecté en tant que <strong>{user.name}</strong> ({user.email}) —{' '}
         {ROLE_LABELS[user.role] || user.role}
       </p>
+      <p><Link to="/facilities">Consulter les salles et disponibilités</Link></p>
       <button onClick={logout}>Se déconnecter</button>
 
       <hr />
@@ -50,6 +52,7 @@ function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
+          <Route path="/facilities" element={<ProtectedRoute><FacilitiesPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

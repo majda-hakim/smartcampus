@@ -1,0 +1,35 @@
+---
+- name: Preparation de l'environnement SmartCampus
+  hosts: local
+  gather_facts: false
+
+  tasks:
+    - name: Verifier Docker
+      ansible.builtin.command: docker info
+      changed_when: false
+
+    - name: Verifier Terraform
+      ansible.builtin.command: terraform version
+      changed_when: false
+
+    - name: Verifier kubectl
+      ansible.builtin.command: kubectl version --client
+      changed_when: false
+
+    - name: Verifier Minikube
+      ansible.builtin.command: minikube.exe version
+      changed_when: false
+
+    - name: Verifier le statut de Minikube
+      ansible.builtin.command: minikube.exe status
+      register: minikube_status
+      changed_when: false
+      failed_when: minikube_status.rc not in [0, 7]
+
+    - name: Demarrer Minikube si necessaire
+      ansible.builtin.command: minikube.exe start
+      when: minikube_status.rc != 0
+
+    - name: Verifier le cluster Kubernetes
+      ansible.builtin.command: minikube.exe kubectl -- get nodes
+      changed_when: false

@@ -25,3 +25,5 @@ tfplan*
 *.tfvars
 *.tfvars.json
 crash.log
+# Local database backups
+/smartcampus-before-migration.dump

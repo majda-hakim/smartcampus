@@ -1,4 +1,3 @@
-
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,27 +14,30 @@ spec:
     spec:
       containers:
         - name: smartcampus
-          image: smartcampus:3.0
+          image: smartcampus:4
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
-
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet:
-              path: /
+              path: /api/health
               port: 8080
-            initialDelaySeconds: 15
             periodSeconds: 5
-            timeoutSeconds: 3
+            timeoutSeconds: 5
             failureThreshold: 3
-
           livenessProbe:
             httpGet:
-              path: /
+              path: /api/health
               port: 8080
-            initialDelaySeconds: 150
             periodSeconds: 10
-            timeoutSeconds: 3
+            timeoutSeconds: 5
             failureThreshold: 3
           envFrom:
             - configMapRef:

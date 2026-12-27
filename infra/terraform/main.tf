@@ -1,22 +1,15 @@
 locals {
-  prefix = "${var.naming}-${var.environment}"
+  namespace_name = "${var.naming}-${var.environment}"
 }
 
-resource "docker_image" "nginx" {
-  name         = "nginx:alpine"
-  keep_locally = true
-}
+resource "kubernetes_namespace_v1" "smartcampus" {
+  metadata {
+    name = local.namespace_name
 
-module "front" {
-  source    = "./modules/web"
-  name      = "${local.prefix}-front"
-  image_id  = docker_image.nginx.image_id
-  host_port = 8081
-}
-
-module "demo" {
-  source    = "./modules/web"
-  name      = "${local.prefix}-demo"
-  image_id  = docker_image.nginx.image_id
-  host_port = 8083
+    labels = {
+      app         = var.naming
+      environment = var.environment
+      managed-by  = "terraform"
+    }
+  }
 }

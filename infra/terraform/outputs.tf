@@ -1,7 +1,9 @@
-output "front_name" {
-  value = module.front.container_name
+output "namespace_name" {
+  description = "Nom du namespace SmartCampus"
+  value       = kubernetes_namespace_v1.smartcampus.metadata[0].name
 }
 
-output "demo_name" {
-  value = module.demo.container_name
+output "namespace_id" {
+  description = "ID du namespace Kubernetes"
+  value       = kubernetes_namespace_v1.smartcampus.id
 }

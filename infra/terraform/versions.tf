@@ -1,13 +1,14 @@
 terraform {
   required_version = ">= 1.10, < 2.0"
+
   required_providers {
-    docker = {
-      source  = "kreuzwerker/docker"
-      version = "~> 4.2.0"
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.38"
     }
   }
 }
 
-provider "docker" {
-  host = "npipe:////.//pipe//docker_engine"
+provider "kubernetes" {
+  config_path = pathexpand(var.kubeconfig_path)
 }

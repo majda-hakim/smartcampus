@@ -31,6 +31,8 @@ public class BookingRequest {
     @NotNull(message = "La date est obligatoire")
     private LocalDate date;
 
+    private LocalDate recurrenceEndDate;
+
     @NotBlank(message = "L'heure de début est obligatoire")
     @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$", message = "L'heure de début doit être au format HH:mm")
     private String startTime;

@@ -16,6 +16,7 @@ public class SlotDto {
 
     public static final String AVAILABLE = "available";
     public static final String PAST = "past";
+    public static final String CLOSED = "closed";
 
     /** Heure de début, format HH:mm */
     private String start;

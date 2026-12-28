@@ -14,8 +14,10 @@ FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
 
-COPY --from=build /app/target/tp-devops-1.0.0.jar app.jar
+RUN addgroup -S app && adduser -S -u 10001 -G app app
+COPY --from=build --chown=app:app /app/target/tp-devops-1.0.0.jar app.jar
 
 EXPOSE 8080
 
+USER 10001:10001
 ENTRYPOINT ["java", "-jar", "app.jar"]

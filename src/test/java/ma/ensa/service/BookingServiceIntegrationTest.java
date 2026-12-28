@@ -35,10 +35,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * les tables sont créées automatiquement ; tout est annulé à la fin de chaque test) :
  *
  *     docker run -d --name smartcampus-db-test -e POSTGRES_DB=smartcampus \
- *     -e POSTGRES_USER=smart -e POSTGRES_PASSWORD=Psg@2225 -p 5433:5432 postgres:16-alpine
+ *     -e POSTGRES_USER=smart -e POSTGRES_PASSWORD=REPLACE_WITH_LOCAL_TEST_PASSWORD -p 5433:5432 postgres:16-alpine
  *   TEST_DATABASE_URL=jdbc:postgresql://localhost:5433/smartcampus mvn test
  *
- * (identifiants : TEST_DATABASE_USERNAME / TEST_DATABASE_PASSWORD, par défaut smart / Psg@2225)
+ * (identifiants : TEST_DATABASE_USERNAME / TEST_DATABASE_PASSWORD, seul le nom d'utilisateur a une valeur par défaut)
  */
 @SpringBootTest
 @Transactional
@@ -49,7 +49,7 @@ class BookingServiceIntegrationTest {
     static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> System.getenv("TEST_DATABASE_URL"));
         registry.add("spring.datasource.username", () -> envOr("TEST_DATABASE_USERNAME", "smart"));
-        registry.add("spring.datasource.password", () -> envOr("TEST_DATABASE_PASSWORD", "Psg@2225"));
+        registry.add("spring.datasource.password", () -> envOr("TEST_DATABASE_PASSWORD", ""));
     }
 
     @Autowired private BookingService bookingService;

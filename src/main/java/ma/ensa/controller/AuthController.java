@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import ma.ensa.dto.request.LoginRequest;
 import ma.ensa.dto.request.RegisterRequest;
 import ma.ensa.dto.request.UpdateProfileRequest;
+import ma.ensa.dto.request.UpdateUserRequest;
 import ma.ensa.dto.response.AuthResponse;
 import ma.ensa.dto.response.UserResponse;
 import ma.ensa.entity.User;
@@ -16,6 +17,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
@@ -87,6 +89,15 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("data", authService.getAllUsers()));
     }
 
+    @PatchMapping("/users/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, UserResponse>> updateUser(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateUserRequest request,
+            @AuthenticationPrincipal User actor) {
+        return ResponseEntity.ok(Map.of("data", authService.updateUser(id, request, actor.getId())));
+    }
+
     // ── Gestion des erreurs propres à ce contrôleur ──────────────────────────
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -109,6 +120,11 @@ public class AuthController {
     @ExceptionHandler({BadCredentialsException.class, DisabledException.class})
     public ResponseEntity<Map<String, Object>> handleBadCredentials(RuntimeException ex) {
         return error(HttpStatus.UNAUTHORIZED, "Email ou mot de passe incorrect", null);
+    }
+
+    @ExceptionHandler(LockedException.class)
+    public ResponseEntity<Map<String, Object>> handleLockedAccount(LockedException ex) {
+        return error(HttpStatus.LOCKED, "Compte temporairement verrouillé après plusieurs tentatives. Réessayez dans 15 minutes.", null);
     }
 
     @ExceptionHandler(ResponseStatusException.class)

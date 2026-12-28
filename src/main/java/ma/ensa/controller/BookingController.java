@@ -4,13 +4,18 @@ import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import ma.ensa.dto.request.BookingArbitrationRequest;
 import ma.ensa.dto.request.BookingRequest;
 import ma.ensa.dto.request.UpdateBookingRequest;
+import ma.ensa.dto.response.BookingArbitrationOptionsResponse;
+import ma.ensa.dto.response.BookingArbitrationResult;
 import ma.ensa.dto.response.BookingResponse;
 import ma.ensa.entity.User;
 import ma.ensa.service.BookingService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -30,6 +35,8 @@ import java.util.stream.Collectors;
  *  GET    /api/bookings        mes réservations (toutes pour un admin) -> 200 { data, stats }
  *  GET    /api/bookings/{id}   détail (propriétaire ou admin)           -> 200 { data }
  *  POST   /api/bookings        création                                 -> 201 { data }
+ *  GET    /api/bookings/{id}/arbitration-options                        -> 200 { data } (admin)
+ *  POST   /api/bookings/{id}/arbitrate                                  -> 200 { data } (admin)
  *  PUT    /api/bookings/{id}   modification ; statut et note : admin    -> 200 { data }
  *  DELETE /api/bookings/{id}   annulation (statut CANCELLED)            -> 200 { data }
  *
@@ -47,16 +54,46 @@ public class BookingController {
         return ResponseEntity.ok(bookingService.getAll(user));
     }
 
+    @GetMapping(value = "/calendar.ics", produces = "text/calendar")
+    public ResponseEntity<String> calendar(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=smartcampus-bookings.ics")
+                .contentType(new MediaType("text", "calendar", java.nio.charset.StandardCharsets.UTF_8))
+                .body(bookingService.calendarIcs(user));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<Map<String, BookingResponse>> getById(@PathVariable Long id,
                                                                 @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(Map.of("data", bookingService.getById(id, user)));
     }
 
+    @GetMapping("/{id}/arbitration-options")
+    public ResponseEntity<Map<String, BookingArbitrationOptionsResponse>> getArbitrationOptions(
+            @PathVariable Long id, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(Map.of("data", bookingService.getArbitrationOptions(id, user)));
+    }
+
+    @PostMapping("/{id}/arbitrate")
+    public ResponseEntity<Map<String, BookingArbitrationResult>> arbitrate(
+            @PathVariable Long id, @Valid @RequestBody BookingArbitrationRequest req,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(Map.of("data", bookingService.arbitrate(id, req, user)));
+    }
+
     @PostMapping
-    public ResponseEntity<Map<String, BookingResponse>> create(@Valid @RequestBody BookingRequest req,
-                                                               @AuthenticationPrincipal User user) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", bookingService.create(req, user)));
+    public ResponseEntity<Map<String, Object>> create(@Valid @RequestBody BookingRequest req,
+                                                      @AuthenticationPrincipal User user) {
+        if (req.getRecurrenceEndDate() == null) {
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(Map.of("data", bookingService.create(req, user)));
+        }
+        var occurrences = bookingService.createRecurring(req, user);
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+                "data", occurrences.get(0),
+                "series_id", occurrences.get(0).getSeriesId(),
+                "occurrence_count", occurrences.size(),
+                "occurrences", occurrences));
     }
 
     @PutMapping("/{id}")

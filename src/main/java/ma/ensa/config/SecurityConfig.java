@@ -44,7 +44,7 @@ import java.util.Map;
  *  - ADMIN        : /api/auth/users (+ @PreAuthorize sur les méthodes)
  *  - Tout le reste : JWT valide obligatoire
  *
- * Les rôles sont exposés sous la forme ROLE_STUDENT / ROLE_FACULTY / ROLE_ADMIN
+ * Les rôles sont exposés sous la forme ROLE_STUDENT / ROLE_TEACHER / ROLE_ADMIN
  * (cf. User#getAuthorities) et peuvent être utilisés avec
  * {@code @PreAuthorize("hasRole('ADMIN')")} grâce à @EnableMethodSecurity.
  */
@@ -98,12 +98,13 @@ public class SecurityConfig {
                 // Pré-requêtes CORS
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 // Santé / sondes Kubernetes / pages d'erreur
-                .requestMatchers("/", "/api/health", "/version.txt", "/error").permitAll()
+                .requestMatchers("/", "/api/health/**", "/version.txt", "/error").permitAll()
                 // Authentification
                 .requestMatchers(HttpMethod.POST,
                         "/api/auth/register", "/api/auth/login", "/api/auth/logout").permitAll()
                 // Consultation publique du catalogue (modules des autres membres)
-                .requestMatchers(HttpMethod.GET, "/api/facilities/**", "/api/availability/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/facilities/**", "/api/availability/**", "/api/closures/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/academic-groups").permitAll()
                 // Administration des utilisateurs
                 .requestMatchers("/api/auth/users/**").hasRole("ADMIN")
                 // Tout le reste nécessite un JWT valide

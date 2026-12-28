@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: smartcampus
       POSTGRES_USER: smart
-      POSTGRES_PASSWORD: Psg@2225
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -24,20 +24,31 @@ services:
       SPRING_PROFILES_ACTIVE: dev
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/smartcampus
       SPRING_DATASOURCE_USERNAME: smart
-      SPRING_DATASOURCE_PASSWORD: Psg@2225
-    volumes:
-      - smartcampus-data:/app/data
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ALLOW_GENERATED_SECRET: "false"
     depends_on:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/ || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/health/ready || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 30s
 
+  frontend:
+    build:
+      context: ./frontend
+    image: smartcampus-frontend:1.0
+    container_name: smartcampus-frontend
+    ports:
+      - "8082:80"
+    environment:
+      API_UPSTREAM: api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   pgdata:
-  smartcampus-data:
-    external: true

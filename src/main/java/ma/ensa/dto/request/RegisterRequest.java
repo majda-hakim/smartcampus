@@ -3,6 +3,7 @@ package ma.ensa.dto.request;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -34,8 +35,8 @@ public class RegisterRequest {
              message = "Le mot de passe doit contenir au moins une lettre et un chiffre")
     private String password;
 
-    /** student | faculty | admin (admin exige l'en-tête x-admin-secret). Par défaut : student. */
-    @Pattern(regexp = "^(?i)(student|faculty|admin)?$", message = "Rôle invalide")
+    /** Le rôle enseignant est attribué par un administrateur, jamais par inscription publique. */
+    @Pattern(regexp = "^(?i)(student|admin)?$", message = "Rôle invalide")
     private String role;
 
     @Size(max = 50, message = "Le matricule ne doit pas dépasser 50 caractères")
@@ -43,6 +44,9 @@ public class RegisterRequest {
 
     @Size(max = 100, message = "Le département ne doit pas dépasser 100 caractères")
     private String department;
+
+    @Positive(message = "Le groupe académique doit être valide")
+    private Long academicGroupId;
 
     /** Supprime les espaces autour de l'email avant la validation @Email. */
     public void setEmail(String email) {

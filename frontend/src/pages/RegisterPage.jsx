@@ -1,23 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { ROLES, useAuth } from '../context/AuthContext'
+import { api, ROLES, useAuth } from '../context/AuthContext'
 import { AuthLayout, FieldError, FormAlert, Icon, PasswordInput, SubmitButton } from './LoginPage'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-const DEPARTMENTS = [
-  'Génie informatique',
-  'Génie électrique',
-  'Génie civil',
-  'Génie des procédés',
-  'Génie industriel',
-  'Réseaux et télécommunications',
-  'Mathématiques et informatique',
-]
-
 const ROLE_OPTIONS = [
   { value: ROLES.STUDENT, label: 'Étudiant', hint: 'Réserver des espaces', icon: Icon.Cap },
-  { value: ROLES.FACULTY, label: 'Enseignant', hint: 'Cours, labos, salles', icon: Icon.Teacher },
 ]
 
 const PASSWORD_RULES = [
@@ -60,22 +49,26 @@ function validate(form) {
   else if (form.confirm !== form.password) e.confirm = 'Les mots de passe ne correspondent pas.'
 
   if (form.student_id.length > 50) e.student_id = '50 caractères maximum.'
-  if (form.department.length > 100) e.department = '100 caractères maximum.'
+  if (!form.academic_group_id) e.academic_group_id = 'Sélectionnez votre filière et votre classe.'
   return e
 }
 
-const FIELD_ORDER = ['name', 'email', 'password', 'confirm', 'student_id', 'department']
+const FIELD_ORDER = ['name', 'email', 'password', 'confirm', 'student_id', 'academic_group_id']
 
 export default function RegisterPage() {
   const { register, user, loading: sessionLoading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = location.state?.from?.pathname || '/'
+  const returnTo = location.state?.from
+  const from = returnTo?.pathname || '/'
 
   const [form, setForm] = useState({
-    name: '', email: '', password: '', confirm: '',
-    role: ROLES.STUDENT, student_id: '', department: '',
+    name: '', email: '', password: '', confirm: '', role: ROLES.STUDENT,
+    student_id: '', academic_group_id: '',
   })
+  const [academicGroups, setAcademicGroups] = useState([])
+  const [groupsLoading, setGroupsLoading] = useState(true)
+  const [groupsError, setGroupsError] = useState('')
   const [touched, setTouched] = useState({})
   const [serverErrors, setServerErrors] = useState({})
   const [serverError, setServerError] = useState('')
@@ -83,6 +76,21 @@ export default function RegisterPage() {
   const refs = useRef({})
 
   useEffect(() => { document.title = 'Inscription · SmartCampus' }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/academic-groups')
+      .then(({ data }) => {
+        if (!cancelled) setAcademicGroups(data.data)
+      })
+      .catch(() => {
+        if (!cancelled) setGroupsError('Impossible de charger les filières et classes.')
+      })
+      .finally(() => {
+        if (!cancelled) setGroupsLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [])
 
   const errors = useMemo(() => validate(form), [form])
   const fieldError = (f) => serverErrors[f] || (touched[f] ? errors[f] : undefined)
@@ -119,9 +127,9 @@ export default function RegisterPage() {
         password: form.password,
         role: form.role,
         student_id: form.student_id.trim() || null,
-        department: form.department.trim() || null,
+        academic_group_id: Number(form.academic_group_id),
       })
-      navigate(from, { replace: true })
+      navigate(from, { replace: true, state: returnTo?.state })
     } catch (err) {
       const fields = err.fieldErrors || {}
       if (err.response?.status === 409) fields.email = err.displayMessage
@@ -136,7 +144,7 @@ export default function RegisterPage() {
 
   if (!sessionLoading && user && !submitting) return <Navigate to={from} replace />
 
-  const idLabel = form.role === ROLES.FACULTY ? 'Matricule enseignant' : 'Matricule / CNE'
+  const idLabel = form.role === ROLES.TEACHER ? 'Matricule enseignant' : 'Matricule / CNE'
 
   const textField = (field, label, icon, props = {}, optional = false) => {
     const FieldIcon = icon
@@ -232,13 +240,40 @@ export default function RegisterPage() {
 
           <div className="sc-auth-row">
             {textField('student_id', idLabel, Icon.Id,
-              { placeholder: form.role === ROLES.FACULTY ? 'ENS-0042' : 'R130000000', maxLength: 50 }, true)}
-            {textField('department', 'Département', Icon.Building,
-              { placeholder: 'Génie informatique', list: 'sc-departments', maxLength: 100 }, true)}
+              { placeholder: form.role === ROLES.TEACHER ? 'ENS-0042' : 'R130000000', maxLength: 50 }, true)}
+            <div className="sc-auth-field">
+              <label className="sc-auth-label" htmlFor="academic_group_id">Filière et classe</label>
+              <div className="sc-auth-control">
+                <Icon.Building className="sc-icon" />
+                <select
+                  ref={bindRef('academic_group_id')}
+                  id="academic_group_id"
+                  name="academic_group_id"
+                  className="sc-auth-input"
+                  value={form.academic_group_id}
+                  onChange={update('academic_group_id')}
+                  onBlur={blur('academic_group_id')}
+                  disabled={groupsLoading || academicGroups.length === 0}
+                  aria-invalid={!!fieldError('academic_group_id') || undefined}
+                  aria-describedby={fieldError('academic_group_id') ? 'academic_group_id-error' : undefined}
+                >
+                  <option value="">{groupsLoading ? 'Chargement…' : 'Choisir une classe'}</option>
+                  {Object.entries(academicGroups.reduce((byDepartment, group) => {
+                    byDepartment[group.department] = [...(byDepartment[group.department] || []), group]
+                    return byDepartment
+                  }, {})).map(([department, groups]) => (
+                    <optgroup key={department} label={department}>
+                      {groups.map((group) => (
+                        <option key={group.id} value={group.id}>{group.code}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+              {groupsError && <p className="sc-auth-field-error" role="alert">{groupsError}</p>}
+              <FieldError id="academic_group_id-error" message={fieldError('academic_group_id')} />
+            </div>
           </div>
-          <datalist id="sc-departments">
-            {DEPARTMENTS.map((d) => <option key={d} value={d} />)}
-          </datalist>
 
           <SubmitButton loading={submitting} loadingText="Création du compte…">Créer mon compte</SubmitButton>
         </form>

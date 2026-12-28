@@ -1,15 +1,19 @@
-class LoginService:
-    def __init__(self):
-        self.users = {"admin": "admin123", "etudiant": "ensa2026"}
+from collections.abc import Callable
 
-    def validate(self, username, password):
+
+class LoginService:
+    def __init__(self, credential_verifier: Callable[[str, str], bool]):
+        if not callable(credential_verifier):
+            raise ValueError("Un vérificateur d'identifiants sécurisé est obligatoire")
+        self._credential_verifier = credential_verifier
+
+    @staticmethod
+    def validate(username, password):
         if not username or not password:
             raise ValueError("Identifiant et mot de passe obligatoires")
-        if len(password) < 6:
-            raise ValueError("Mot de passe trop court (6 caracteres minimum)")
 
     def login(self, username, password):
         self.validate(username, password)
-        if username not in self.users:
-            raise ValueError("Utilisateur inconnu")
-        return self.users[username] == password
+        if not self._credential_verifier(username, password):
+            raise ValueError("Identifiant ou mot de passe incorrect")
+        return True

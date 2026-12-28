@@ -7,6 +7,7 @@ const STATUS = {
   confirmed: { label: 'Réservé',    cls: 'sc-booked' },
   pending:   { label: 'En attente', cls: 'sc-pending' },
   past:      { label: 'Passé',      cls: 'sc-past' },
+  closed:    { label: 'Fermé',       cls: 'sc-past' },
 }
 
 const PERIODS = [
@@ -80,10 +81,10 @@ function useGridStyles() {
  * @param date         date au format yyyy-MM-dd
  * @param onSelectSlot (optionnel) appelé avec { start, end } (ou null) ; active la sélection
  * @param startTime    début de la grille (HH:mm, défaut 08:00)
- * @param endTime      fin de la grille (HH:mm, défaut 22:00)
+ * @param endTime        fin de la grille (HH:mm, défaut 20:00)
  * @param refreshKey   changer cette valeur force le rechargement
  */
-export default function AvailabilityGrid({ facilityId, date, onSelectSlot, startTime = '08:00', endTime = '22:00', refreshKey }) {
+export default function AvailabilityGrid({ facilityId, date, onSelectSlot, startTime = '08:00', endTime = '20:00', refreshKey }) {
   useGridStyles()
 
   const [slots, setSlots] = useState([])

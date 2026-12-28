@@ -5,6 +5,8 @@ import ma.ensa.dto.response.SlotDto;
 import ma.ensa.entity.Booking;
 import ma.ensa.repository.FacilityRepository;
 import ma.ensa.repository.FacilityRepository.BookedSlot;
+import ma.ensa.repository.FacilityClosureRepository;
+import ma.ensa.entity.FacilityClosure;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -14,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.DayOfWeek;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -37,11 +40,12 @@ public class AvailabilityService {
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
     private static final int SLOT_MINUTES = 30;
     private static final LocalTime DEFAULT_START = LocalTime.of(8, 0);
-    private static final LocalTime DEFAULT_END = LocalTime.of(22, 0);
+    private static final LocalTime DEFAULT_END = LocalTime.of(20, 0);
     private static final List<Booking.Status> BLOCKING_STATUSES =
             List.of(Booking.Status.CONFIRMED, Booking.Status.PENDING);
 
     private final FacilityRepository facilityRepository;
+    private final FacilityClosureRepository closureRepository;
 
     /** Fuseau du campus, pour savoir quels créneaux sont déjà passés. */
     @Value("${app.timezone:Africa/Casablanca}")
@@ -58,10 +62,17 @@ public class AvailabilityService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "L'heure de début doit être antérieure à l'heure de fin");
         }
+        if (rangeStart.isBefore(DEFAULT_START) || rangeEnd.isAfter(DEFAULT_END)
+                || rangeStart.getMinute() % SLOT_MINUTES != 0 || rangeEnd.getMinute() % SLOT_MINUTES != 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La disponibilité doit respecter les créneaux de 30 minutes entre 08:00 et 20:00");
+        }
 
         List<BookedSlot> bookings = facilityRepository.findBookedSlots(
                 facilityId, date, date, BLOCKING_STATUSES);
-        List<SlotDto> slots = buildDay(date, rangeStart, rangeEnd, bookings);
+        List<FacilityClosure> closures = closureRepository.findOverlapping(facilityId, date, date);
+        List<SlotDto> slots = buildDay(date, rangeStart, rangeEnd, bookings,
+                !closures.isEmpty() || date.getDayOfWeek() == DayOfWeek.SUNDAY);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("facility_id", facilityId);
@@ -81,11 +92,15 @@ public class AvailabilityService {
                 .findBookedSlots(facilityId, startDate, endDate, BLOCKING_STATUSES)
                 .stream()
                 .collect(Collectors.groupingBy(BookedSlot::getDate));
+        List<FacilityClosure> closures = closureRepository.findOverlapping(facilityId, startDate, endDate);
 
         List<Map<String, Object>> days = new ArrayList<>();
         for (int i = 0; i < 7; i++) {
             LocalDate day = startDate.plusDays(i);
-            List<SlotDto> slots = buildDay(day, DEFAULT_START, DEFAULT_END, byDay.getOrDefault(day, List.of()));
+            boolean closed = day.getDayOfWeek() == DayOfWeek.SUNDAY || closures.stream().anyMatch(c ->
+                    !day.isBefore(c.getStartDate()) && !day.isAfter(c.getEndDate()));
+            List<SlotDto> slots = buildDay(day, DEFAULT_START, DEFAULT_END,
+                    byDay.getOrDefault(day, List.of()), closed);
 
             Map<String, Object> dayData = new LinkedHashMap<>();
             dayData.put("date", day.toString());
@@ -104,7 +119,8 @@ public class AvailabilityService {
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
-    private List<SlotDto> buildDay(LocalDate date, LocalTime start, LocalTime end, List<BookedSlot> bookings) {
+    private List<SlotDto> buildDay(LocalDate date, LocalTime start, LocalTime end,
+                                   List<BookedSlot> bookings, boolean closed) {
         LocalDateTime now = LocalDateTime.now(ZoneId.of(timezone));
         List<SlotDto> slots = new ArrayList<>();
 
@@ -117,10 +133,10 @@ public class AvailabilityService {
             SlotDto slot = SlotDto.builder()
                     .start(cursor.format(TIME_FMT))
                     .end(next.format(TIME_FMT))
-                    .status(SlotDto.AVAILABLE)
+                    .status(closed ? SlotDto.CLOSED : SlotDto.AVAILABLE)
                     .build();
 
-            for (BookedSlot b : bookings) {
+            for (BookedSlot b : closed ? List.<BookedSlot>of() : bookings) {
                 // Chevauchement d'intervalles : début créneau < fin résa ET fin créneau > début résa
                 if (cursor.isBefore(b.getEndTime()) && next.isAfter(b.getStartTime())) {
                     slot.setStatus(b.getStatus().name().toLowerCase(Locale.ROOT));
@@ -144,6 +160,7 @@ public class AvailabilityService {
         long confirmed = slots.stream().filter(s -> "confirmed".equals(s.getStatus())).count();
         long pending = slots.stream().filter(s -> "pending".equals(s.getStatus())).count();
         long past = slots.stream().filter(s -> SlotDto.PAST.equals(s.getStatus())).count();
+        long closed = slots.stream().filter(s -> SlotDto.CLOSED.equals(s.getStatus())).count();
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("total", (long) slots.size());
@@ -152,6 +169,7 @@ public class AvailabilityService {
         summary.put("confirmed", confirmed);
         summary.put("pending", pending);
         summary.put("past", past);
+        summary.put("closed", closed);
         return summary;
     }
 

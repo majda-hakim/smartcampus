@@ -30,6 +30,8 @@ export const Icon = {
   Arrow: (p) => <svg {...svgProps} {...p}><path d="M5 12h14M12 5l7 7-7 7"/></svg>,
   Shield: (p) => <svg {...svgProps} {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>,
   Pin: (p) => <svg {...svgProps} {...p}><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>,
+  Trash: (p) => <svg {...svgProps} {...p}><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>,
+  Download: (p) => <svg {...svgProps} {...p}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>,
 }
 
 /** Statuts renvoyés par l'API Réservations (minuscules) -> libellé et classe. */

@@ -17,8 +17,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class EmailServiceTest {
 
     private static BookingNotification notification(Type type, Status status, String userName, String notes) {
-        return new BookingNotification(type, 42L, userName, "etudiant@ensa.ma", "Amphi A", "Bloc B",
-                LocalDate.of(2030, 1, 16), LocalTime.of(9, 0), LocalTime.of(11, 0), status, notes);
+        return new BookingNotification(type, 42L, 7L, userName, "etudiant@ensa.ma", "Amphi A", "Bloc B",
+                LocalDate.of(2030, 1, 16), LocalTime.of(9, 0), LocalTime.of(11, 0), status, notes, true);
     }
 
     @Test

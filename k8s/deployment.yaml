@@ -4,6 +4,12 @@ metadata:
   name: smartcampus
 spec:
   replicas: 3
+  progressDeadlineSeconds: 1500
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: smartcampus
@@ -23,22 +29,22 @@ spec:
               path: /api/health
               port: 8080
             periodSeconds: 10
-            timeoutSeconds: 5
-            failureThreshold: 60
+            timeoutSeconds: 10
+            failureThreshold: 120
           readinessProbe:
             httpGet:
               path: /api/health
               port: 8080
-            periodSeconds: 5
-            timeoutSeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 10
             failureThreshold: 3
           livenessProbe:
             httpGet:
               path: /api/health
               port: 8080
-            periodSeconds: 10
-            timeoutSeconds: 5
-            failureThreshold: 3
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 5
           envFrom:
             - configMapRef:
                 name: smartcampus-config

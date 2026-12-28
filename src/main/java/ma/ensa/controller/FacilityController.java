@@ -18,6 +18,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,11 +53,19 @@ public class FacilityController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Integer minCapacity,
             @RequestParam(required = false) Integer maxCapacity,
+            @RequestParam(required = false) String amenity,
+            @RequestParam(required = false) LocalDate date,
+            @RequestParam(value = "start_time", required = false) String startTime,
+            @RequestParam(value = "end_time", required = false) String endTime,
+            @RequestParam(required = false) Integer attendees,
             @RequestParam(defaultValue = "false") boolean includeInactive,
             @AuthenticationPrincipal User user) {
         boolean inactive = includeInactive && isAdmin(user);
-        return ResponseEntity.ok(Map.of("data",
-                facilityService.getAll(type, search, minCapacity, maxCapacity, inactive)));
+        List<FacilityResponse> facilities = date != null || startTime != null || endTime != null || attendees != null
+                ? facilityService.searchAvailable(type, search, minCapacity, maxCapacity, amenity,
+                date, startTime, endTime, attendees)
+                : facilityService.getAll(type, search, minCapacity, maxCapacity, inactive, amenity);
+        return ResponseEntity.ok(Map.of("data", facilities));
     }
 
     /**

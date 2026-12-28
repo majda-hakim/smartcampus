@@ -85,6 +85,7 @@ body { margin: 0; min-width: 320px; min-height: 100vh; }
 .sh-logo-txt { display: grid; line-height: 1.1; }
 .sh-logo-txt small { font-size: .66rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.55); }
 .sh-nav { display: flex; gap: .25rem; min-width: 0; }
+@media (min-width: 881px) { .sh-nav { margin-right: .5rem; } }
 .sh-top a.sh-nav-link { padding: .45rem .8rem; border-radius: 9px; color: rgba(255,255,255,.75); text-decoration: none; font-size: .9rem; font-weight: 500; white-space: nowrap; }
 .sh-top a.sh-nav-link:hover { color: #fff; background: rgba(255,255,255,.08); }
 .sh-top a.sh-nav-link.is-active { color: #fff; background: rgba(255,255,255,.14); }
@@ -106,6 +107,21 @@ body { margin: 0; min-width: 320px; min-height: 100vh; }
   border-radius: 10px; border: 1px solid rgba(255,255,255,.25); background: transparent; color: #fff;
 }
 .sh-top button.sh-hicon:hover { background: rgba(255,255,255,.1); }
+.sh-notice-wrap { position: relative; }
+.sh-notice-button { position: relative; }
+.sh-notice-count { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px;
+  display: grid; place-items: center; border-radius: 999px; background: var(--sc-gold); color: var(--sc-navy); font-size: .68rem; font-weight: 800; }
+.sh-notice-popover { position: absolute; top: calc(100% + .6rem); right: 0; z-index: 40; width: min(360px, calc(100vw - 2rem));
+  max-height: min(70vh, 480px); overflow: auto; padding: .85rem; display: grid; gap: .55rem;
+  color: var(--sc-text); background: var(--sc-surface); border: 1px solid var(--sc-border-soft); border-radius: 14px; box-shadow: var(--sc-shadow-lg); }
+.sh-notice-popover > strong { padding: .2rem .35rem; }
+.sh-notice-popover > p { margin: .25rem; color: var(--sc-muted); font-size: .88rem; }
+.sh-top button.sh-notice-item { display: grid; gap: .2rem; padding: .65rem; text-align: left; color: var(--sc-text-2);
+  background: transparent; border: 0; border-radius: 9px; cursor: pointer; font: inherit; }
+.sh-top button.sh-notice-item:hover, .sh-top button.sh-notice-item.is-unread { background: var(--sc-primary-soft); }
+.sh-notice-item span { color: var(--sc-muted); font-size: .82rem; }
+[dir='rtl'] .sh-notice-popover { right: auto; left: 0; }
+[dir='rtl'] .sh-top, [dir='rtl'] .sc-shell, [dir='rtl'] .sc-auth, [dir='rtl'] .sc-fac, [dir='rtl'] .sc-bk { direction: rtl; text-align: right; }
 .sh-top :focus-visible { outline: 3px solid rgba(245,184,46,.6); outline-offset: 2px; }
 .sh-top button.sh-burger { display: none; }
 
@@ -222,7 +238,7 @@ body { margin: 0; min-width: 320px; min-height: 100vh; }
 .sh-badge-danger { background: var(--sc-danger-bg); color: var(--sc-danger-text); }
 .sh-badge-neutral { background: var(--sc-neutral-bg); color: var(--sc-text-3); }
 .sh-role-admin { background: var(--sc-warning-bg); color: var(--sc-warning-text); }
-.sh-role-faculty { background: var(--sc-primary-soft); color: var(--sc-info-text); }
+.sh-role-teacher { background: var(--sc-primary-soft); color: var(--sc-info-text); }
 .sh-role-student { background: var(--sc-success-bg); color: var(--sc-success-text); }
 .sh-type { display: inline-flex; align-items: center; gap: .4rem; font-size: .86rem; }
 .sh-type::before { content: ''; width: 9px; height: 9px; border-radius: 3px; background: var(--type-color, var(--sc-primary)); }

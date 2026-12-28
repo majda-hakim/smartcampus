@@ -9,6 +9,7 @@ import BookingPage from './pages/BookingPage'
 import BookingHistory from './components/BookingHistory'
 import DashboardPage from './pages/DashboardPage'
 import AdminPage from './pages/AdminPage'
+import ProfilePage from './pages/ProfilePage'
 
 function App() {
   return (
@@ -19,11 +20,12 @@ function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/" element={<HomePage />} />
-            <Route path="/facilities" element={<ProtectedRoute><FacilitiesPage /></ProtectedRoute>} />
+            <Route path="/facilities" element={<FacilitiesPage />} />
             <Route path="/book/:facilityId" element={<ProtectedRoute><BookingPage /></ProtectedRoute>} />
             <Route path="/bookings" element={<ProtectedRoute><BookingHistory /></ProtectedRoute>} />
             <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
             <Route path="/admin" element={<ProtectedRoute roles={[ROLES.ADMIN]} fallback="/dashboard"><AdminPage /></ProtectedRoute>} />
+            <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AuthProvider>

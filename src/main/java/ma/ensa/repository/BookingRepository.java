@@ -1,8 +1,10 @@
 package ma.ensa.repository;
 
 import ma.ensa.entity.Booking;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,6 +14,7 @@ import java.time.LocalTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Accès aux réservations.
@@ -26,11 +29,37 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     @EntityGraph(attributePaths = {"user", "facility"})
     Optional<Booking> findWithDetailsById(Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @EntityGraph(attributePaths = {"user", "facility"})
+    @Query("SELECT b FROM Booking b WHERE b.id = :id")
+    Optional<Booking> findWithDetailsByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @EntityGraph(attributePaths = {"user", "facility"})
+    List<Booking> findAllBySeriesId(UUID seriesId);
+
+    @EntityGraph(attributePaths = {"user", "facility"})
+    List<Booking> findBySeriesIdOrderByDate(UUID seriesId);
+
+    @Query("SELECT COUNT(b) > 0 FROM Booking b WHERE b.seriesId = :seriesId AND b.arbitrationRequired = true")
+    boolean hasArbitrationRequiredInSeries(@Param("seriesId") UUID seriesId);
+
     @EntityGraph(attributePaths = {"user", "facility"})
     List<Booking> findByUser_IdOrderByCreatedAtDesc(Long userId);
 
     @EntityGraph(attributePaths = {"user", "facility"})
     List<Booking> findAllByOrderByCreatedAtDesc();
+
+    @Query("""
+        SELECT COUNT(b) > 0 FROM Booking b
+        WHERE b.date BETWEEN :from AND :to
+          AND b.status IN :statuses
+          AND (:facilityId IS NULL OR b.facility.id = :facilityId)
+        """)
+    boolean existsBlockingBookings(@Param("facilityId") Long facilityId,
+                                   @Param("from") LocalDate from,
+                                   @Param("to") LocalDate to,
+                                   @Param("statuses") Collection<Booking.Status> statuses);
 
     // ── Chevauchement ────────────────────────────────────────────────────────
 
@@ -79,6 +108,19 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     long countUpcoming(@Param("userId") Long userId,
                        @Param("today") LocalDate today,
                        @Param("statuses") Collection<Booking.Status> statuses);
+
+    @Query("""
+        SELECT COUNT(b) FROM Booking b
+        WHERE b.user.id = :userId
+          AND b.status IN :statuses
+          AND (b.date > :today OR (b.date = :today AND b.endTime > :nowTime))
+          AND (:excludeId IS NULL OR b.id <> :excludeId)
+        """)
+    long countActiveForUser(@Param("userId") Long userId,
+                            @Param("today") LocalDate today,
+                            @Param("nowTime") LocalTime nowTime,
+                            @Param("statuses") Collection<Booking.Status> statuses,
+                            @Param("excludeId") Long excludeId);
 
     interface StatusCount {
         Booking.Status getStatus();

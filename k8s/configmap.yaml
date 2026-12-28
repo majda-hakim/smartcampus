@@ -3,6 +3,8 @@ kind: ConfigMap
 metadata:
   name: smartcampus-config
 data:
-  SPRING_PROFILES_ACTIVE: "dev"
+  SPRING_PROFILES_ACTIVE: "prod"
   SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/smartcampus"
   SPRING_DATASOURCE_USERNAME: "smart"
+  JWT_ALLOW_GENERATED_SECRET: "false"
+  APP_SEED_ENABLED: "false"

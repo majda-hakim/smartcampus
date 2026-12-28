@@ -30,6 +30,28 @@ spec:
           image: postgres:16-alpine
           ports:
             - containerPort: 5432
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U smart -d smartcampus"]
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U smart -d smartcampus"]
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U smart -d smartcampus"]
+            periodSeconds: 20
+            failureThreshold: 5
           env:
             - name: POSTGRES_DB
               value: smartcampus

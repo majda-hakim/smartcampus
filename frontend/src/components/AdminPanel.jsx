@@ -10,23 +10,26 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../context/AuthContext'
+import AdminCalendar from './AdminCalendar'
 import { FACILITY_TYPES, typeInfo } from './FacilityCard'
 import {
   EmptyState, Icon, Kpi, Modal, SkeletonRows, Spinner, STATUS, StatusBadge, formatDate,
 } from './PageShell'
 
-const ROLE_LABELS = { student: 'Étudiant', faculty: 'Enseignant', admin: 'Administrateur' }
+const ROLE_LABELS = { student: 'Étudiant', teacher: 'Enseignant', admin: 'Administrateur' }
 
 export default function AdminPanel() {
   const [tab, setTab] = useState('pending')
   const [bookings, setBookings] = useState([])
   const [facilities, setFacilities] = useState([])
   const [users, setUsers] = useState([])
+  const [closures, setClosures] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(null)
   const [toasts, setToasts] = useState([])
   const [rejecting, setRejecting] = useState(null)
+  const [arbitrating, setArbitrating] = useState(null)
   const [editing, setEditing] = useState(null) // null | {} (création) | facility
   const [deactivating, setDeactivating] = useState(null)
 
@@ -40,14 +43,16 @@ export default function AdminPanel() {
     setLoading(true)
     setLoadError('')
     try {
-      const [b, f, u] = await Promise.all([
+      const [b, f, u, c] = await Promise.all([
         api.get('/bookings'),
         api.get('/facilities', { params: { includeInactive: true } }),
         api.get('/auth/users'),
+        api.get('/closures'),
       ])
       setBookings(b.data?.data || [])
       setFacilities(f.data?.data || [])
       setUsers(u.data?.data || [])
+      setClosures(c.data?.data || [])
     } catch (err) {
       setLoadError(err.displayMessage || 'Impossible de charger les données d’administration.')
     } finally {
@@ -59,7 +64,9 @@ export default function AdminPanel() {
 
   const pending = useMemo(
     () => bookings.filter((b) => b.status === 'pending')
-      .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time)),
+      .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time)
+        || Number(b.priority_level || 0) - Number(a.priority_level || 0)
+        || String(a.created_at || '').localeCompare(String(b.created_at || ''))),
     [bookings],
   )
 
@@ -96,6 +103,39 @@ export default function AdminPanel() {
     }
   }
 
+  const openArbitration = async (booking) => {
+    setBusy(`b-${booking.id}`)
+    try {
+      const { data } = await api.get(`/bookings/${booking.id}/arbitration-options`)
+      setArbitrating({ booking, conflicts: data.data.conflicts })
+    } catch (err) {
+      notify(err.displayMessage || 'Impossible de charger les options d’arbitrage.', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const arbitrate = async (booking, displacements, justification) => {
+    setBusy(`b-${booking.id}`)
+    try {
+      const { data } = await api.post(`/bookings/${booking.id}/arbitrate`, {
+        justification,
+        displacements: displacements.map((move) => ({
+          student_booking_id: Number(move.studentBookingId),
+          alternative_facility_id: Number(move.alternativeFacilityId),
+        })),
+      })
+      const updated = [...(data.data.series || []), ...(data.data.moved_bookings || [])]
+      setBookings((items) => items.map((item) => updated.find((next) => next.id === item.id) || item))
+      setArbitrating(null)
+      notify('Arbitrage terminé : les étudiants sont informés et la demande enseignante est confirmée.')
+    } catch (err) {
+      notify(err.displayMessage || 'Arbitrage impossible. Actualisez les options et réessayez.', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const toggleFacility = async (facility) => {
     setBusy(`f-${facility.id}`)
     try {
@@ -112,13 +152,52 @@ export default function AdminPanel() {
     }
   }
 
+  const updateUser = async (user, changes) => {
+    setBusy(`u-${user.id}`)
+    try {
+      const { data } = await api.patch(`/auth/users/${user.id}`, changes)
+      setUsers((items) => items.map((item) => item.id === user.id ? data.data : item))
+      notify(`Le compte de « ${user.name} » a été mis à jour.`)
+    } catch (err) {
+      notify(err.displayMessage || 'Mise à jour du compte impossible.', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const createClosure = async (payload) => {
+    try {
+      const { data } = await api.post('/closures', payload)
+      setClosures((items) => [...items, data.data].sort((a, b) => a.start_date.localeCompare(b.start_date)))
+      notify('La fermeture a été enregistrée.')
+      return true
+    } catch (err) {
+      notify(err.displayMessage || 'Impossible d’enregistrer la fermeture.', 'error')
+      return false
+    }
+  }
+
+  const deleteClosure = async (closure) => {
+    if (!window.confirm(`Supprimer la fermeture « ${closure.reason} » ?`)) return
+    try {
+      await api.delete(`/closures/${closure.id}`)
+      setClosures((items) => items.filter((item) => item.id !== closure.id))
+      notify('La fermeture a été supprimée.')
+    } catch (err) {
+      notify(err.displayMessage || 'Impossible de supprimer la fermeture.', 'error')
+    }
+  }
+
   const activeFacilities = facilities.filter((f) => f.is_active).length
 
   const tabs = [
     { id: 'pending', label: 'À valider', count: pending.length },
     { id: 'bookings', label: 'Toutes les réservations', count: bookings.length },
+    { id: 'planning', label: 'Planning global' },
     { id: 'facilities', label: 'Salles', count: facilities.length },
     { id: 'users', label: 'Utilisateurs', count: users.length },
+    { id: 'closures', label: 'Fermetures', count: closures.length },
+    { id: 'analytics', label: 'Statistiques' },
   ]
 
   return (
@@ -173,16 +252,22 @@ export default function AdminPanel() {
         {loading ? <div className="sh-card-body"><SkeletonRows rows={5} /></div> : (
           <>
             {tab === 'pending' && (
-              <PendingList items={pending} busy={busy} onApprove={approve} onReject={setRejecting} />
+              <PendingList items={pending} busy={busy} onApprove={approve} onReject={setRejecting}
+                onArbitrate={openArbitration} />
             )}
             {tab === 'bookings' && (
-              <BookingsTable items={bookings} busy={busy} onApprove={approve} onReject={setRejecting} />
+              <BookingsTable items={bookings} busy={busy} onApprove={approve} onReject={setRejecting}
+                onArbitrate={openArbitration} />
             )}
+            {tab === 'planning' && <AdminCalendar bookings={bookings} facilities={facilities} closures={closures} />}
             {tab === 'facilities' && (
               <FacilitiesTable items={facilities} busy={busy} onEdit={setEditing}
                 onToggle={(f) => (f.is_active ? setDeactivating(f) : toggleFacility(f))} />
             )}
-            {tab === 'users' && <UsersTable items={users} />}
+            {tab === 'users' && <UsersTable items={users} busy={busy} onUpdate={updateUser} />}
+            {tab === 'closures' && <ClosuresPanel facilities={facilities} closures={closures}
+              onCreate={createClosure} onDelete={deleteClosure} />}
+            {tab === 'analytics' && <AnalyticsPanel facilities={facilities} />}
           </>
         )}
       </div>
@@ -190,6 +275,12 @@ export default function AdminPanel() {
       {rejecting && (
         <RejectModal booking={rejecting} busy={busy === `b-${rejecting.id}`}
           onCancel={() => setRejecting(null)} onConfirm={(reason) => reject(rejecting, reason)} />
+      )}
+
+      {arbitrating && (
+        <ArbitrationModal booking={arbitrating.booking} conflicts={arbitrating.conflicts}
+          busy={busy === `b-${arbitrating.booking.id}`} onCancel={() => setArbitrating(null)}
+          onConfirm={(moves, reason) => arbitrate(arbitrating.booking, moves, reason)} />
       )}
 
       {editing && (
@@ -223,7 +314,7 @@ export default function AdminPanel() {
 }
 
 /* ── Réservations en attente ───────────────────────────────────────────── */
-function PendingList({ items, busy, onApprove, onReject }) {
+function PendingList({ items, busy, onApprove, onReject, onArbitrate }) {
   if (items.length === 0) {
     return (
       <div className="sh-card-body">
@@ -247,12 +338,18 @@ function PendingList({ items, busy, onApprove, onReject }) {
                 {b.attendees ? ` · ${b.attendees} pers.` : ''}
               </span>
               <span>{b.purpose || <em className="sh-muted">Sans objet précisé</em>}</span>
-              <span className="sh-small sh-muted">Demandé par <strong>{b.user_name}</strong> ({b.user_email})</span>
+              <span className="sh-small sh-muted">
+                Demandé par <strong>{b.user_name}</strong> ({ROLE_LABELS[b.role] || 'Utilisateur'}, priorité {b.priority_level || 0})
+              </span>
             </div>
             <div className="sh-pending-actions">
-              <button type="button" className="sh-btn sh-btn-sm sh-btn-success" disabled={isBusy} onClick={() => onApprove(b)}>
-                {isBusy ? <Spinner /> : <Icon.Check />} Approuver
-              </button>
+              {b.arbitration_required
+                ? <button type="button" className="sh-btn sh-btn-sm sh-btn-primary" disabled={isBusy} onClick={() => onArbitrate(b)}>
+                  {isBusy ? <Spinner /> : <Icon.Alert />} Arbitrer
+                </button>
+                : <button type="button" className="sh-btn sh-btn-sm sh-btn-success" disabled={isBusy} onClick={() => onApprove(b)}>
+                  {isBusy ? <Spinner /> : <Icon.Check />} Approuver
+                </button>}
               <button type="button" className="sh-btn sh-btn-sm sh-btn-danger-ghost" disabled={isBusy} onClick={() => onReject(b)}>
                 <Icon.X /> Refuser
               </button>
@@ -265,7 +362,7 @@ function PendingList({ items, busy, onApprove, onReject }) {
 }
 
 /* ── Toutes les réservations ───────────────────────────────────────────── */
-function BookingsTable({ items, busy, onApprove, onReject }) {
+function BookingsTable({ items, busy, onApprove, onReject, onArbitrate }) {
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const rows = useMemo(() => {
@@ -302,7 +399,9 @@ function BookingsTable({ items, busy, onApprove, onReject }) {
               {rows.map((b) => (
                 <tr key={b.id}>
                   <td data-label="Salle"><strong>{b.facility_name}</strong><span className="sh-cell-sub">{b.purpose}</span></td>
-                  <td data-label="Demandeur">{b.user_name}<span className="sh-cell-sub">{b.user_email}</span></td>
+                  <td data-label="Demandeur">{b.user_name}
+                    <span className="sh-cell-sub">{ROLE_LABELS[b.role] || 'Utilisateur'} · priorité {b.priority_level || 0} · {b.user_email}</span>
+                  </td>
                   <td data-label="Date">{formatDate(b.date)}</td>
                   <td data-label="Créneau">{b.start_time} – {b.end_time}</td>
                   <td data-label="Statut"><StatusBadge status={b.status} /></td>
@@ -310,8 +409,11 @@ function BookingsTable({ items, busy, onApprove, onReject }) {
                   <td className="sh-cell-actions">
                     {b.status === 'pending' && (
                       <>
-                        <button type="button" className="sh-icon-btn sh-icon-btn-success" title="Approuver" aria-label={`Approuver la réservation de ${b.user_name}`}
-                          disabled={busy === `b-${b.id}`} onClick={() => onApprove(b)}><Icon.Check /></button>
+                        {b.arbitration_required
+                          ? <button type="button" className="sh-icon-btn" title="Arbitrer les conflits" aria-label={`Arbitrer la réservation de ${b.user_name}`}
+                            disabled={busy === `b-${b.id}`} onClick={() => onArbitrate(b)}><Icon.Alert /></button>
+                          : <button type="button" className="sh-icon-btn sh-icon-btn-success" title="Approuver" aria-label={`Approuver la réservation de ${b.user_name}`}
+                            disabled={busy === `b-${b.id}`} onClick={() => onApprove(b)}><Icon.Check /></button>}
                         <button type="button" className="sh-icon-btn sh-icon-btn-danger" title="Refuser" aria-label={`Refuser la réservation de ${b.user_name}`}
                           disabled={busy === `b-${b.id}`} onClick={() => onReject(b)}><Icon.X /></button>
                       </>
@@ -368,7 +470,7 @@ function FacilitiesTable({ items, busy, onEdit, onToggle }) {
 }
 
 /* ── Utilisateurs ──────────────────────────────────────────────────────── */
-function UsersTable({ items }) {
+function UsersTable({ items, busy, onUpdate }) {
   if (items.length === 0) {
     return <div className="sh-card-body"><EmptyState icon={<Icon.Users />} title="Aucun compte" /></div>
   }
@@ -380,14 +482,21 @@ function UsersTable({ items }) {
           {items.map((u) => (
             <tr key={u.id}>
               <td data-label="Nom"><strong>{u.name}</strong><span className="sh-cell-sub">{u.email}</span></td>
-              <td data-label="Rôle"><span className={`sh-badge sh-role-${u.role}`}>{ROLE_LABELS[u.role] || u.role}</span></td>
+              <td data-label="Rôle">
+                <select className="sh-input sh-input-sm" aria-label={`Rôle de ${u.name}`} value={u.role}
+                  disabled={busy === `u-${u.id}`} onChange={(e) => onUpdate(u, { role: e.target.value })}>
+                  {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </td>
               <td data-label="Matricule">{u.student_id || '—'}</td>
               <td data-label="Département">{u.department || '—'}</td>
               <td data-label="Inscription">{u.created_at ? new Date(u.created_at).toLocaleDateString('fr-FR') : '—'}</td>
               <td data-label="État">
-                <span className={`sh-badge ${u.is_active !== false ? 'sh-badge-success' : 'sh-badge-neutral'}`}>
-                  {u.is_active !== false ? 'Actif' : 'Inactif'}
-                </span>
+                <button type="button" className={`sh-btn sh-btn-sm ${u.is_active !== false ? 'sh-btn-danger' : 'sh-btn-success'}`}
+                  disabled={busy === `u-${u.id}`}
+                  onClick={() => onUpdate(u, { is_active: u.is_active === false })}>
+                  {busy === `u-${u.id}` ? <Spinner /> : u.is_active !== false ? 'Désactiver' : 'Réactiver'}
+                </button>
               </td>
             </tr>
           ))}
@@ -397,7 +506,279 @@ function UsersTable({ items }) {
   )
 }
 
+function ClosuresPanel({ facilities, closures, onCreate, onDelete }) {
+  const [form, setForm] = useState({ facility_id: '', start_date: '', end_date: '', reason: '' })
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setBusy(true)
+    const saved = await onCreate({
+      facility_id: form.facility_id ? Number(form.facility_id) : null,
+      start_date: form.start_date,
+      end_date: form.end_date,
+      reason: form.reason.trim(),
+    })
+    setBusy(false)
+    if (saved) setForm({ facility_id: '', start_date: '', end_date: '', reason: '' })
+  }
+
+  return (
+    <div className="sh-card-body sh-stack">
+      <form className="sh-form-grid" onSubmit={submit}>
+        <div className="sh-field">
+          <label htmlFor="closure-facility">Périmètre</label>
+          <select id="closure-facility" className="sh-input" value={form.facility_id}
+            onChange={(e) => setForm((value) => ({ ...value, facility_id: e.target.value }))}>
+            <option value="">Tout le campus</option>
+            {facilities.filter((facility) => facility.is_active).map((facility) =>
+              <option key={facility.id} value={facility.id}>{facility.name}</option>)}
+          </select>
+        </div>
+        <div className="sh-field"><label htmlFor="closure-start">Début</label>
+          <input id="closure-start" type="date" className="sh-input" required value={form.start_date}
+            onChange={(e) => setForm((value) => ({ ...value, start_date: e.target.value }))} /></div>
+        <div className="sh-field"><label htmlFor="closure-end">Fin</label>
+          <input id="closure-end" type="date" className="sh-input" min={form.start_date || undefined} required value={form.end_date}
+            onChange={(e) => setForm((value) => ({ ...value, end_date: e.target.value }))} /></div>
+        <div className="sh-field"><label htmlFor="closure-reason">Motif</label>
+          <input id="closure-reason" className="sh-input" required maxLength={500} value={form.reason}
+            onChange={(e) => setForm((value) => ({ ...value, reason: e.target.value }))} placeholder="Maintenance, jour férié…" /></div>
+        <div className="sh-form-actions"><button className="sh-btn sh-btn-primary" disabled={busy || !form.start_date || !form.end_date || !form.reason.trim()}>
+          {busy ? <Spinner /> : <Icon.Plus />} Ajouter la fermeture
+        </button></div>
+      </form>
+      {closures.length === 0 ? <EmptyState icon={<Icon.Calendar />} title="Aucune fermeture à venir" /> : (
+        <div className="sh-table-wrap"><table className="sh-table">
+          <thead><tr><th>Périmètre</th><th>Période</th><th>Motif</th><th aria-label="Actions" /></tr></thead>
+          <tbody>{closures.map((closure) => (
+            <tr key={closure.id}>
+              <td data-label="Périmètre">{closure.facility_name || 'Tout le campus'}</td>
+              <td data-label="Période">{closure.start_date} — {closure.end_date}</td>
+              <td data-label="Motif">{closure.reason}</td>
+              <td className="sh-cell-actions"><button type="button" className="sh-icon-btn sh-icon-btn-danger"
+                title="Supprimer la fermeture" aria-label={`Supprimer fermeture ${closure.reason}`} onClick={() => onDelete(closure)}><Icon.Trash /></button></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </div>
+  )
+}
+
+function localDate(offset = 0) {
+  const date = new Date()
+  date.setDate(date.getDate() + offset)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function AnalyticsPanel({ facilities }) {
+  const [from, setFrom] = useState(localDate(-30))
+  const [to, setTo] = useState(localDate())
+  const [facilityId, setFacilityId] = useState('')
+  const [building, setBuilding] = useState('')
+  const [summary, setSummary] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    if (!from || !to || from > to) {
+      setError('La période sélectionnée est invalide.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const params = { from, to, facility_id: facilityId || undefined, building: building.trim() || undefined }
+      const { data } = await api.get('/admin/analytics', { params })
+      setSummary(data)
+    } catch (err) {
+      setError(err.displayMessage || 'Impossible de charger les statistiques.')
+    } finally {
+      setBusy(false)
+    }
+  }, [from, to, facilityId, building])
+
+  const downloadCsv = async () => {
+    if (!from || !to || from > to) {
+      setError('La période sélectionnée est invalide.')
+      return
+    }
+    try {
+      const params = { from, to, facility_id: facilityId || undefined, building: building.trim() || undefined }
+      const { data } = await api.get('/admin/analytics/csv', { params, responseType: 'blob' })
+      const url = URL.createObjectURL(data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `smartcampus-bookings-${from}-${to}.csv`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      setError(err.displayMessage || 'Impossible de télécharger le rapport CSV.')
+    }
+
+  }
+
+  const downloadPdf = async () => {
+    if (!from || !to || from > to) {
+      setError('La période sélectionnée est invalide.')
+      return
+    }
+    try {
+      const params = { from, to, facility_id: facilityId || undefined, building: building.trim() || undefined }
+      const { data } = await api.get('/admin/analytics/pdf', { params, responseType: 'blob' })
+      const url = URL.createObjectURL(data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `smartcampus-analytics-${from}-${to}.pdf`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      setError(err.displayMessage || 'Impossible de télécharger le rapport PDF.')
+    }
+  }
+
+  useEffect(() => { load() }, [load])
+
+  const metrics = summary?.metrics || summary || {}
+  const cards = Object.entries(metrics).filter(([, value]) => typeof value === 'number')
+  const statuses = summary?.by_status || {}
+  const byFacility = summary?.by_facility || []
+  const monthlyTrend = Object.entries(summary?.monthly_trend || {})
+  const peakHours = (summary?.peak_hours || []).slice(0, 5)
+  const trendMax = Math.max(1, ...monthlyTrend.map(([, count]) => count))
+
+  return (
+    <div className="sh-card-body sh-stack">
+      <div className="sh-toolbar">
+        <label className="sh-field">Du<input type="date" className="sh-input" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="sh-field">Au<input type="date" className="sh-input" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="sh-field">Salle
+          <select className="sh-input" value={facilityId} onChange={(e) => setFacilityId(e.target.value)}>
+            <option value="">Toutes les salles</option>
+            {facilities.filter((facility) => facility.is_active).map((facility) => (
+              <option key={facility.id} value={facility.id}>{facility.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="sh-field">Bâtiment / emplacement
+          <input className="sh-input" value={building} onChange={(e) => setBuilding(e.target.value)} placeholder="Filtrer l'emplacement" />
+        </label>
+        <button type="button" className="sh-btn sh-btn-primary" disabled={busy} onClick={load}>{busy ? <Spinner /> : 'Actualiser'}</button>
+        <button type="button" className="sh-btn sh-btn-ghost" onClick={downloadCsv}><Icon.Download /> Exporter CSV</button>
+        <button type="button" className="sh-btn sh-btn-ghost" onClick={downloadPdf}><Icon.Download /> Exporter PDF</button>
+      </div>
+      {error && <p className="sh-field-err" role="alert">{error}</p>}
+      {cards.length ? <div className="sh-kpi-grid">{cards.map(([key, value]) => (
+        <div className="sh-kpi" key={key}><div><span className="sh-muted sh-small">{key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}</span><strong>{value}</strong></div></div>
+      ))}</div> : !busy && !error ? <EmptyState icon={<Icon.Trend />} title="Aucune statistique disponible" /> : null}
+      {Object.keys(statuses).length > 0 && <section className="sh-stack"><h3>Réservations par statut</h3>
+        <div className="sh-kpi-grid">{Object.entries(statuses).map(([status, count]) =>
+          <div className="sh-kpi" key={status}><div><span className="sh-muted sh-small">{STATUS[status]?.label || status}</span><strong>{count}</strong></div></div>)}</div>
+      </section>}
+      {byFacility.length > 0 && <section className="sh-stack"><h3>Espaces les plus réservés</h3>
+        <div className="sh-table-wrap"><table className="sh-table"><thead><tr><th>Espace</th><th>Emplacement</th><th>Réservations</th><th>Occupation</th></tr></thead>
+          <tbody>{byFacility.map((item) => <tr key={item.facility}>
+            <td data-label="Espace">{item.facility}</td><td data-label="Emplacement">{item.location}</td>
+            <td data-label="Réservations">{item.bookings}</td><td data-label="Occupation">{item.occupancy_rate}%</td>
+          </tr>)}</tbody>
+        </table></div>
+      </section>}
+      {monthlyTrend.length > 0 && <section className="sh-stack" aria-label="Tendance mensuelle des réservations">
+        <h3>Évolution mensuelle</h3>
+        {monthlyTrend.map(([month, count]) => (
+          <div key={month} className="sh-toolbar" style={{ justifyContent: 'flex-start' }}>
+            <span style={{ width: 90 }}>{month}</span>
+            <span aria-label={`${count} réservation(s)`} style={{
+              display: 'inline-block', minWidth: 4, width: `${Math.max(2, count / trendMax * 70)}%`,
+              height: 12, borderRadius: 8, background: 'var(--sh-primary, #2455d6)',
+            }} />
+            <strong>{count}</strong>
+          </div>
+        ))}
+      </section>}
+      {peakHours.length > 0 && <section className="sh-stack">
+        <h3>Heures les plus occupées</h3>
+        <div className="sh-kpi-grid">{peakHours.map((item) => (
+          <div className="sh-kpi" key={item.hour}><div><span className="sh-muted sh-small">{item.hour}</span>
+            <strong>{item.occupied_minutes} min</strong></div></div>
+        ))}</div>
+      </section>}
+    </div>
+  )
+}
+
 /* ── Refus motivé ──────────────────────────────────────────────────────── */
+function ArbitrationModal({ booking, conflicts, busy, onCancel, onConfirm }) {
+  const [selections, setSelections] = useState({})
+  const [justification, setJustification] = useState('')
+  const allSelected = conflicts.length > 0
+    && conflicts.every((item) => selections[item.booking.id] && item.alternatives.length > 0)
+
+  const submit = (event) => {
+    event.preventDefault()
+    if (!allSelected || justification.trim().length < 10) return
+    onConfirm(conflicts.map((item) => ({
+      studentBookingId: item.booking.id,
+      alternativeFacilityId: selections[item.booking.id],
+    })), justification.trim())
+  }
+
+  return (
+    <Modal title="Arbitrage des réservations" onClose={onCancel}
+      footer={(
+        <>
+          <button type="button" className="sh-btn sh-btn-ghost" onClick={onCancel}>Annuler</button>
+          <button type="submit" form="booking-arbitration-form" className="sh-btn sh-btn-primary"
+            disabled={busy || !allSelected || justification.trim().length < 10}>
+            {busy ? <Spinner /> : <Icon.Check />} Déplacer et confirmer
+          </button>
+        </>
+      )}>
+      <form id="booking-arbitration-form" onSubmit={submit} className="sh-stack">
+        <p className="sh-muted">
+          La demande de {booking.user_name} est prioritaire. Choisissez une salle pour chaque réservation étudiante
+          confirmée en conflit. Les changements sont appliqués ensemble.
+        </p>
+        {conflicts.map(({ booking: studentBooking, alternatives }) => (
+          <div key={studentBooking.id} className="sh-field">
+            <label htmlFor={`arbitration-${studentBooking.id}`}>
+              {studentBooking.user_name} · {studentBooking.facility_name} · {formatDate(studentBooking.date)}
+              {' · '}{studentBooking.start_time}–{studentBooking.end_time}
+            </label>
+            {alternatives.length > 0 ? (
+              <select id={`arbitration-${studentBooking.id}`} className="sh-input" required
+                value={selections[studentBooking.id] || ''}
+                onChange={(event) => setSelections((current) => ({
+                  ...current, [studentBooking.id]: event.target.value,
+                }))}>
+                <option value="">Choisir une salle alternative</option>
+                {alternatives.map((facility) => (
+                  <option key={facility.id} value={facility.id}>
+                    {facility.name} · {facility.location} · {facility.capacity} places
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="sh-alert sh-alert-danger">Aucune salle alternative disponible pour ce créneau.</p>
+            )}
+          </div>
+        ))}
+        <div className="sh-field">
+          <label htmlFor="arbitration-justification">Justification (10 à 500 caractères)</label>
+          <textarea id="arbitration-justification" className="sh-input" required minLength={10} maxLength={500}
+            rows={3} value={justification} onChange={(event) => setJustification(event.target.value)}
+            placeholder="Expliquez la décision et le déplacement des réservations." />
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 function RejectModal({ booking, busy, onCancel, onConfirm }) {
   const [reason, setReason] = useState('')
   const [touched, setTouched] = useState(false)

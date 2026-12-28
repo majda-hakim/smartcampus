@@ -6,21 +6,65 @@
  * changement de page ou clic sur un lien).
  * Styles : section « En-tête global » de index.css.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { api, useAuth } from '../context/AuthContext'
+import { useLocale } from '../context/LocaleContext'
 import ThemeToggle from './ThemeToggle'
-
-const ROLE_LABELS = { student: 'Étudiant', faculty: 'Enseignant', admin: 'Administrateur' }
 
 const svgProps = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
   strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }
 
 export default function Header() {
   const { user, isAdmin, logout, loading } = useAuth()
+  const { locale, setLocale, t } = useLocale()
   const [open, setOpen] = useState(false)
+  const [noticeOpen, setNoticeOpen] = useState(false)
+  const [notifications, setNotifications] = useState({ data: [], unread_count: 0, error: false })
   const navigate = useNavigate()
   const location = useLocation()
+
+  const loadNotifications = useCallback(async () => {
+    if (!user) return
+    try {
+      const { data } = await api.get('/notifications')
+      setNotifications({ ...data, error: false })
+    } catch {
+      setNotifications((previous) => ({ ...previous, error: true }))
+    }
+  }, [user])
+
+  useEffect(() => {
+    if (!user) {
+      setNotifications({ data: [], unread_count: 0, error: false })
+      return
+    }
+    loadNotifications()
+  }, [user, loadNotifications])
+
+  const openNotifications = () => {
+    const next = !noticeOpen
+    setNoticeOpen(next)
+    if (next) loadNotifications()
+  }
+
+  const visitNotification = async (notification) => {
+    try {
+      await api.patch(`/notifications/${notification.id}/read`)
+      setNotifications((previous) => ({
+        ...previous,
+        unread_count: notification.read_at ? previous.unread_count : Math.max(0, previous.unread_count - 1),
+        data: previous.data.map((item) => item.id === notification.id
+          ? { ...item, read_at: item.read_at || new Date().toISOString() }
+          : item),
+      }))
+    } catch {
+      setNotifications((previous) => ({ ...previous, error: true }))
+      return
+    }
+    setNoticeOpen(false)
+    navigate('/bookings')
+  }
 
   // Ferme le menu mobile à chaque changement de page.
   useEffect(() => { setOpen(false) }, [location.pathname])
@@ -41,13 +85,14 @@ export default function Header() {
   // Pendant la restauration de la session, seuls les liens publics sont affichés.
   const items = user
     ? [
-        { to: '/', label: 'Accueil', end: true },
-        { to: '/facilities', label: 'Salles' },
-        { to: '/bookings', label: isAdmin ? 'Réservations' : 'Mes réservations' },
-        { to: '/dashboard', label: 'Tableau de bord' },
-        ...(isAdmin ? [{ to: '/admin', label: 'Administration' }] : []),
+        { to: '/', label: t('home'), end: true },
+        { to: '/facilities', label: t('rooms') },
+        { to: '/bookings', label: isAdmin ? t('allBookings') : t('bookings') },
+        { to: '/dashboard', label: t('dashboard') },
+        ...(isAdmin ? [{ to: '/admin', label: t('admin') }] : []),
+        { to: '/profile', label: t('profile') },
       ]
-    : [{ to: '/', label: 'Accueil', end: true }]
+    : [{ to: '/', label: t('home'), end: true }, { to: '/facilities', label: t('rooms') }]
 
   const initials = (user?.name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase()
   const navCls = ({ isActive }) => `sh-nav-link${isActive ? ' is-active' : ''}`
@@ -68,11 +113,11 @@ export default function Header() {
           ))}
           <div className="sh-nav-mobile-extra">
             {loading ? null : user ? (
-              <button type="button" className="sh-hbtn" onClick={handleLogout}>Déconnexion</button>
+              <button type="button" className="sh-hbtn" onClick={handleLogout}>{t('logout')}</button>
             ) : (
               <>
-                <Link to="/login" className="sh-hbtn">Connexion</Link>
-                <Link to="/register" className="sh-hbtn sh-hbtn-gold">Inscription</Link>
+                <Link to="/login" className="sh-hbtn">{t('login')}</Link>
+                <Link to="/register" className="sh-hbtn sh-hbtn-gold">{t('register')}</Link>
               </>
             )}
           </div>
@@ -80,16 +125,39 @@ export default function Header() {
 
         <div className="sh-top-actions">
           <ThemeToggle />
+          <button type="button" className="sh-hicon" onClick={() => setLocale(locale === 'fr' ? 'ar' : 'fr')}
+            aria-label={t('language')} title={t('language')}>{locale === 'fr' ? 'ع' : 'FR'}</button>
+          {user && (
+            <div className="sh-notice-wrap">
+              <button type="button" className="sh-hicon sh-notice-button" onClick={openNotifications}
+                aria-label={`${t('notifications')} (${notifications.unread_count})`} aria-expanded={noticeOpen}>
+                <svg {...svgProps}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+                {notifications.unread_count > 0 && <span className="sh-notice-count">{notifications.unread_count}</span>}
+              </button>
+              {noticeOpen && (
+                <div className="sh-notice-popover" role="region" aria-label={t('notifications')}>
+                  <strong>{t('notifications')}</strong>
+                  {notifications.error && <p role="status">{t('notificationsUnavailable')}</p>}
+                  {notifications.data.length === 0 ? <p>{t('noNotifications')}</p> : notifications.data.map((item) => (
+                    <button key={item.id} type="button" className={`sh-notice-item${item.read_at ? '' : ' is-unread'}`}
+                      onClick={() => visitNotification(item)}>
+                      <b>{item.title}</b><span>{item.message}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {loading ? null : user ? (
             <div className="sh-user">
               <span className="sh-avatar" aria-hidden="true">{initials}</span>
-              <span className="sh-user-txt">{user.name}<small>{ROLE_LABELS[user.role] || user.role}</small></span>
-              <button type="button" className="sh-hbtn sh-hide-mobile" onClick={handleLogout}>Déconnexion</button>
+              <span className="sh-user-txt">{user.name}<small>{t(user.role === 'admin' ? 'administrator' : user.role)}</small></span>
+              <button type="button" className="sh-hbtn sh-hide-mobile" onClick={handleLogout}>{t('logout')}</button>
             </div>
           ) : (
             <div className="sh-user sh-hide-mobile">
-              <Link to="/login" className="sh-hbtn">Connexion</Link>
-              <Link to="/register" className="sh-hbtn sh-hbtn-gold">Inscription</Link>
+              <Link to="/login" className="sh-hbtn">{t('login')}</Link>
+              <Link to="/register" className="sh-hbtn sh-hbtn-gold">{t('register')}</Link>
             </div>
           )}
           <button

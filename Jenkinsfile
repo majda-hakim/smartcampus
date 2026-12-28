@@ -17,6 +17,23 @@ pipeline {
     }
 
     stages {
+        stage('Maven - Tests') {
+            steps {
+                sh 'mvn clean test'
+            }
+        }
+
+        stage('Frontend - Validation') {
+            steps {
+                dir('frontend') {
+                    sh 'npm ci'
+                    sh 'npm test'
+                    sh 'npm run lint'
+                    sh 'npm run build'
+                }
+            }
+        }
+
         stage('Ansible - Preparation') {
             steps {
                 dir('infra/ansible') {
@@ -44,21 +61,17 @@ pipeline {
             }
         }
 
-        stage('Maven - Tests') {
-            steps {
-                sh 'mvn clean test'
-            }
-        }
-
         stage('Docker - Build') {
             steps {
                 sh 'docker build -t smartcampus:${BUILD_NUMBER}-ci .'
+                sh 'docker build -t smartcampus-frontend:${BUILD_NUMBER}-ci ./frontend'
             }
         }
 
         stage('Minikube - Load Image') {
             steps {
                 sh 'minikube.exe image load smartcampus:${BUILD_NUMBER}-ci'
+                sh 'minikube.exe image load smartcampus-frontend:${BUILD_NUMBER}-ci'
             }
         }
 
@@ -70,13 +83,19 @@ pipeline {
                     kubectl apply -n "$NAMESPACE" -f k8s/configmap.yaml
                     kubectl apply -n "$NAMESPACE" -f k8s/postgres.yaml
                     kubectl apply -n "$NAMESPACE" -f k8s/service.yaml
+                    kubectl apply -n "$NAMESPACE" -f k8s/frontend.yaml
 
                     kubectl set image --local -f k8s/deployment.yaml \
                         smartcampus=smartcampus:${BUILD_NUMBER}-ci -o yaml |
                         kubectl apply -n "$NAMESPACE" -f -
 
+                    kubectl set image deployment/smartcampus-frontend \
+                        frontend=smartcampus-frontend:${BUILD_NUMBER}-ci -n "$NAMESPACE"
+
                     kubectl rollout status deployment/smartcampus \
                         -n "$NAMESPACE" --timeout=1800s
+                    kubectl rollout status deployment/smartcampus-frontend \
+                        -n "$NAMESPACE" --timeout=600s
                 '''
             }
         }

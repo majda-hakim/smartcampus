@@ -6,6 +6,7 @@ import lombok.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.UUID;
 
 @Entity
 @Table(
@@ -30,6 +31,10 @@ public class Booking {
     @JoinColumn(name = "facility_id", nullable = false)
     private Facility facility;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "academic_group_id")
+    private AcademicGroup academicGroup;
+
     @Column(nullable = false)
     private LocalDate date;
 
@@ -50,6 +55,13 @@ public class Booking {
 
     @Column(name = "admin_notes", columnDefinition = "TEXT")
     private String adminNotes;
+
+    @Column(name = "series_id")
+    private UUID seriesId;
+
+    @Column(name = "arbitration_required", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean arbitrationRequired = false;
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

@@ -113,7 +113,7 @@ export default function BookingPage() {
 
           <div style={{ minWidth: 0 }}>
             {result ? (
-              <SuccessCard booking={result} editing={editing} onBookAgain={bookAgain} />
+              <SuccessCard result={result} editing={editing} onBookAgain={bookAgain} />
             ) : blocked ? (
               <div className="sc-card sc-card-body" style={{ display: 'grid', gap: '1rem', justifyItems: 'start' }}>
                 <div className="sc-alert sc-warn" role="alert"><Ico.Alert />{blocked}</div>
@@ -175,7 +175,8 @@ function FacilitySummary({ facility, booking }) {
   )
 }
 
-function SuccessCard({ booking, editing, onBookAgain }) {
+function SuccessCard({ result, editing, onBookAgain }) {
+  const booking = result.booking
   const pending = booking.status === 'pending'
   const heading = editing ? 'Réservation modifiée' : pending ? 'Demande envoyée' : 'Réservation confirmée'
   const text = pending
@@ -191,6 +192,9 @@ function SuccessCard({ booking, editing, onBookAgain }) {
       <div>
         <h2>{heading}</h2>
         <p className="sc-muted" style={{ marginTop: '.25rem' }}>{text}</p>
+        {!editing && result.occurrenceCount > 1 && (
+          <p className="sc-muted">{result.occurrenceCount} créneaux hebdomadaires ont été réservés.</p>
+        )}
       </div>
       <div className="sc-alert sc-info">
         <Ico.Calendar />

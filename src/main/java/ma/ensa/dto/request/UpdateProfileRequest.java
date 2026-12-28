@@ -34,4 +34,6 @@ public class UpdateProfileRequest {
     @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d).+$",
              message = "Le nouveau mot de passe doit contenir au moins une lettre et un chiffre")
     private String newPassword;
+
+    private Boolean emailNotificationsEnabled;
 }

@@ -79,6 +79,8 @@ export default function BookingHistory() {
   const { toasts, notify, dismiss } = useToasts()
 
   const [bookings, setBookings] = useState([])
+  const [waitlist, setWaitlist] = useState([])
+  const [waitlistError, setWaitlistError] = useState('')
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -103,6 +105,11 @@ export default function BookingHistory() {
       })
       .catch((err) => { if (err.code !== 'ERR_CANCELED') setError(err.displayMessage || 'Impossible de charger les réservations.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    api.get('/waitlist', { signal: controller.signal })
+      .then(({ data }) => { setWaitlist(data.data || []); setWaitlistError('') })
+      .catch((err) => {
+        if (err.code !== 'ERR_CANCELED') setWaitlistError(err.displayMessage || 'Impossible de charger la liste d’attente.')
+      })
     return () => controller.abort()
   }, [reloadTick])
 
@@ -144,6 +151,52 @@ export default function BookingHistory() {
     setCancelTarget(null)
   }
 
+  const confirmWaitlist = async (entry) => {
+    setBusyId(`w-${entry.id}`)
+    try {
+      await api.post(`/waitlist/${entry.id}/confirm`)
+      notify(`La réservation de « ${entry.facility_name} » est confirmée.`)
+      setReloadTick((tick) => tick + 1)
+    } catch (err) {
+      notify(err.displayMessage || 'Impossible de confirmer la proposition.', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const cancelWaitlist = async (entry) => {
+    setBusyId(`w-${entry.id}`)
+    try {
+      await api.delete(`/waitlist/${entry.id}`)
+      setWaitlist((items) => items.filter((item) => item.id !== entry.id))
+      notify('Votre inscription sur la liste d’attente a été annulée.')
+    } catch (err) {
+      notify(err.displayMessage || 'Impossible d’annuler cette inscription.', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const downloadCalendar = async () => {
+    setBusyId('calendar')
+    try {
+      const { data } = await api.get('/bookings/calendar.ics', { responseType: 'blob' })
+      const url = URL.createObjectURL(data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'smartcampus-bookings.ics'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      notify(err.displayMessage || 'Impossible d’exporter le calendrier.', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const activeWaitlist = waitlist.filter((entry) => ['waiting', 'offered'].includes(entry.status))
   const showInitialLoading = loading && !bookings.length && !error
 
   return (
@@ -152,7 +205,12 @@ export default function BookingHistory() {
       subtitle={isAdmin
         ? 'Suivez l\'ensemble des réservations du campus et annulez-les si nécessaire.'
         : 'Retrouvez vos réservations, modifiez-les ou annulez-les avant leur début.'}
-      actions={<Link to="/facilities" className="sc-btn sc-gold"><Ico.Plus />Nouvelle réservation</Link>}>
+      actions={<>
+        <button type="button" className="sc-btn sc-ghost" onClick={downloadCalendar} disabled={busyId === 'calendar'}>
+          <Ico.Calendar />{busyId === 'calendar' ? 'Export…' : 'Exporter calendrier'}
+        </button>
+        <Link to="/facilities" className="sc-btn sc-gold"><Ico.Plus />Nouvelle réservation</Link>
+      </>}>
       <style>{css}</style>
 
       {stats && (
@@ -163,6 +221,30 @@ export default function BookingHistory() {
           <div className="sc-card sc-hist-stat"><strong style={{ color: 'var(--sc-warning-text)' }}>{stats.pending}</strong><span>en attente</span></div>
           <div className="sc-card sc-hist-stat"><strong style={{ color: 'var(--sc-muted)' }}>{stats.cancelled + stats.rejected}</strong><span>annulées ou refusées</span></div>
         </div>
+      )}
+
+      {waitlistError && <div className="sc-alert" role="alert">{waitlistError}</div>}
+      {activeWaitlist.length > 0 && (
+        <section className="sc-card sc-card-body" style={{ display: 'grid', gap: '.8rem', marginBottom: '1rem' }}>
+          <h2>Liste d’attente</h2>
+          {activeWaitlist.map((entry) => (
+            <div key={entry.id} className="sc-alert sc-info" style={{ justifyContent: 'space-between', gap: '1rem' }}>
+              <span>
+                <strong>{entry.facility_name}</strong> · {fmtDate(entry.date)} · {entry.start_time}–{entry.end_time}
+                {' '}· {entry.status === 'offered' ? `Proposition jusqu’au ${format(parseISO(entry.offer_expires_at), 'HH:mm')}` : 'En attente'}
+                {' '}· priorité {entry.priority_level}
+              </span>
+              <span style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
+                {entry.status === 'offered' && (
+                  <button type="button" className="sc-btn sc-primary sc-sm" disabled={busyId === `w-${entry.id}`}
+                    onClick={() => confirmWaitlist(entry)}>Confirmer</button>
+                )}
+                <button type="button" className="sc-btn sc-ghost sc-sm" disabled={busyId === `w-${entry.id}`}
+                  onClick={() => cancelWaitlist(entry)}>Quitter</button>
+              </span>
+            </div>
+          ))}
+        </section>
       )}
 
       <div className="sc-card">

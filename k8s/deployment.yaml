@@ -20,27 +20,43 @@ spec:
     spec:
       containers:
         - name: smartcampus
-          image: smartcampus:4
+          image: smartcampus:1.0
           imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/health/live
               port: 8080
             periodSeconds: 10
             timeoutSeconds: 10
             failureThreshold: 120
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /api/health/ready
               port: 8080
             periodSeconds: 10
             timeoutSeconds: 10
             failureThreshold: 3
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/health/live
               port: 8080
             periodSeconds: 20
             timeoutSeconds: 10

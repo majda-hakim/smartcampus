@@ -6,6 +6,9 @@ import lombok.extern.slf4j.Slf4j;
 import ma.ensa.dto.request.FacilityRequest;
 import ma.ensa.dto.response.FacilityResponse;
 import ma.ensa.entity.Facility;
+import ma.ensa.entity.Booking;
+import ma.ensa.repository.BookingRepository;
+import ma.ensa.repository.FacilityClosureRepository;
 import ma.ensa.repository.FacilityRepository;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -19,6 +22,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -27,6 +35,12 @@ public class FacilityService {
 
     // Repository utilisé pour toutes les opérations JPA sur les salles.
     private final FacilityRepository facilityRepository;
+    private final BookingRepository bookingRepository;
+    private final FacilityClosureRepository closureRepository;
+    private final BookingService bookingService;
+
+    private static final List<Booking.Status> BLOCKING_STATUSES =
+            List.of(Booking.Status.CONFIRMED, Booking.Status.PENDING);
 
     // ── Consultation, recherche et filtres ───────────────────────────────────
     /**
@@ -40,6 +54,12 @@ public class FacilityService {
     @Transactional(readOnly = true)
     public List<FacilityResponse> getAll(String type, String search, Integer minCapacity,
                                          Integer maxCapacity, boolean includeInactive) {
+        return getAll(type, search, minCapacity, maxCapacity, includeInactive, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FacilityResponse> getAll(String type, String search, Integer minCapacity,
+                                         Integer maxCapacity, boolean includeInactive, String amenity) {
         // Refuse une plage de capacité incohérente avant toute requête en base.
         if (minCapacity != null && maxCapacity != null && minCapacity > maxCapacity) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -49,6 +69,7 @@ public class FacilityService {
         // Construction dynamique des filtres JPA selon les paramètres réellement fournis.
         Specification<Facility> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            query.distinct(true);
 
             // Les visiteurs ne voient pas les salles désactivées.
             if (!includeInactive) predicates.add(cb.isTrue(root.get("isActive")));
@@ -71,6 +92,9 @@ public class FacilityService {
             // Applique les bornes de capacité lorsque celles-ci sont présentes.
             if (minCapacity != null) predicates.add(cb.greaterThanOrEqualTo(root.get("capacity"), minCapacity));
             if (maxCapacity != null) predicates.add(cb.lessThanOrEqualTo(root.get("capacity"), maxCapacity));
+            if (StringUtils.hasText(amenity)) {
+                predicates.add(cb.equal(cb.lower(root.join("amenities")), amenity.trim().toLowerCase(Locale.ROOT)));
+            }
 
             return cb.and(predicates.toArray(new Predicate[0]));
         };
@@ -78,6 +102,28 @@ public class FacilityService {
         // Trie les résultats par nom croissant et convertit chaque entité en DTO.
         return facilityRepository.findAll(spec, Sort.by("name").ascending()).stream()
                 .map(FacilityResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<FacilityResponse> searchAvailable(String type, String search, Integer minCapacity,
+                                                  Integer maxCapacity, String amenity, LocalDate date,
+                                                  String startTime, String endTime, Integer attendees) {
+        if (date == null || !StringUtils.hasText(startTime) || !StringUtils.hasText(endTime)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La date, l'heure de début et l'heure de fin sont nécessaires pour filtrer la disponibilité");
+        }
+        LocalTime start = parseSearchTime(startTime, "start_time");
+        LocalTime end = parseSearchTime(endTime, "end_time");
+        bookingService.validateSearchWindow(date, start, end);
+        if (attendees != null && attendees < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le nombre de participants doit être positif");
+        }
+        int requiredCapacity = Math.max(minCapacity == null ? 1 : minCapacity, attendees == null ? 1 : attendees);
+        return getAll(type, search, requiredCapacity, maxCapacity, false, amenity).stream()
+                .filter(facility -> !closureRepository.isClosed(facility.getId(), date))
+                .filter(facility -> bookingRepository.findConflicts(facility.getId(), date, start, end,
+                        BLOCKING_STATUSES, null).isEmpty())
                 .toList();
     }
 
@@ -179,5 +225,14 @@ public class FacilityService {
     // Transforme une chaîne vide ou composée d'espaces en valeur null.
     private static String trimToNull(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private static LocalTime parseSearchTime(String value, String parameter) {
+        try {
+            return LocalTime.parse(value.trim(), DateTimeFormatter.ofPattern("HH:mm"));
+        } catch (DateTimeParseException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Paramètre " + parameter + " invalide (format attendu HH:mm)");
+        }
     }
 }

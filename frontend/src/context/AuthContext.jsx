@@ -19,7 +19,7 @@ const UNAUTHORIZED_EVENT = 'smartcampus:unauthorized'
 
 export const ROLES = Object.freeze({
   STUDENT: 'student',
-  FACULTY: 'faculty',
+  TEACHER: 'teacher',
   ADMIN: 'admin',
 })
 
@@ -222,7 +222,7 @@ export function AuthProvider({ children }) {
     sessionExpired,
     isAuthenticated: !!user,
     isAdmin: user?.role === ROLES.ADMIN,
-    isFaculty: user?.role === ROLES.FACULTY,
+    isTeacher: user?.role === ROLES.TEACHER,
     isStudent: user?.role === ROLES.STUDENT,
     hasRole,
     login,

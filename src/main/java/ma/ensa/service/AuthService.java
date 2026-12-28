@@ -5,18 +5,24 @@ import lombok.extern.slf4j.Slf4j;
 import ma.ensa.dto.request.LoginRequest;
 import ma.ensa.dto.request.RegisterRequest;
 import ma.ensa.dto.request.UpdateProfileRequest;
+import ma.ensa.dto.request.UpdateUserRequest;
 import ma.ensa.dto.response.AuthResponse;
 import ma.ensa.dto.response.UserResponse;
 import ma.ensa.entity.User;
 import ma.ensa.entity.User.Role;
+import ma.ensa.entity.AcademicGroup;
+import ma.ensa.repository.AcademicGroupRepository;
 import ma.ensa.repository.UserRepository;
 import ma.ensa.security.JwtTokenProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,9 +40,11 @@ import java.util.Locale;
 public class AuthService {
 
     private final UserRepository userRepository;
+    private final AcademicGroupRepository academicGroupRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final AuthenticationManager authenticationManager;
+    private final LoginAttemptService loginAttemptService;
 
     /**
      * Secret exigé (en-tête x-admin-secret) pour créer un compte ADMIN.
@@ -55,9 +63,27 @@ public class AuthService {
         }
 
         Role role = parseRole(req.getRole());
+        if (role == Role.TEACHER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Le rôle enseignant doit être attribué par un administrateur");
+        }
         if (role == Role.ADMIN && !isValidAdminSecret(adminSecretHeader)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Création d'un compte administrateur non autorisée");
+        }
+
+        AcademicGroup academicGroup = null;
+        if (role == Role.STUDENT) {
+            if (req.getAcademicGroupId() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Le groupe académique est obligatoire pour un étudiant");
+            }
+            academicGroup = academicGroupRepository.findById(req.getAcademicGroupId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Le groupe académique sélectionné est introuvable"));
+        } else if (req.getAcademicGroupId() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Seul un étudiant peut être associé à un groupe académique");
         }
 
         User user = User.builder()
@@ -66,7 +92,9 @@ public class AuthService {
                 .password(passwordEncoder.encode(req.getPassword()))
                 .role(role)
                 .studentId(trimToNull(req.getStudentId()))
-                .department(trimToNull(req.getDepartment()))
+                .department(academicGroup == null ? trimToNull(req.getDepartment())
+                        : academicGroup.getDepartment().getName())
+                .academicGroup(academicGroup)
                 .isActive(true)
                 .build();
 
@@ -87,12 +115,24 @@ public class AuthService {
      * Lève BadCredentialsException si l'email / le mot de passe est incorrect
      * ou si le compte est désactivé (message volontairement identique).
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse login(LoginRequest req) {
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(normalizeEmail(req.getEmail()), req.getPassword()));
+        String email = normalizeEmail(req.getEmail());
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(email, req.getPassword()));
+        } catch (LockedException ex) {
+            throw ex;
+        } catch (AuthenticationException ex) {
+            if (loginAttemptService.recordFailure(email)) {
+                throw new LockedException("Compte verrouillé après plusieurs échecs");
+            }
+            throw new BadCredentialsException("Email ou mot de passe incorrect");
+        }
 
         User user = (User) authentication.getPrincipal();
+        loginAttemptService.reset(email);
         return buildAuthResponse(user);
     }
 
@@ -117,6 +157,9 @@ public class AuthService {
             }
             user.setPassword(passwordEncoder.encode(req.getNewPassword()));
         }
+        if (req.getEmailNotificationsEnabled() != null) {
+            user.setEmailNotificationsEnabled(req.getEmailNotificationsEnabled());
+        }
 
         return UserResponse.from(userRepository.save(user));
     }
@@ -127,6 +170,33 @@ public class AuthService {
         return userRepository.findAllByOrderByCreatedAtDesc().stream()
                 .map(UserResponse::from)
                 .toList();
+    }
+
+    @Transactional
+    public UserResponse updateUser(Long userId, UpdateUserRequest request, Long actorId) {
+        User target = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Utilisateur introuvable"));
+        User.Role previousRole = target.getRole();
+        boolean wasActive = target.isActive();
+
+        if (request.getRole() != null) {
+            target.setRole(parseRole(request.getRole()));
+        }
+        if (request.getActive() != null) {
+            if (userId.equals(actorId) && !request.getActive()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Vous ne pouvez pas désactiver votre propre compte");
+            }
+            target.setActive(request.getActive());
+        }
+
+        boolean removesActiveAdmin = previousRole == Role.ADMIN && wasActive
+                && (target.getRole() != Role.ADMIN || !target.isActive());
+        if (removesActiveAdmin && userRepository.countByRoleAndIsActiveTrue(Role.ADMIN) <= 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Le dernier administrateur actif ne peut pas être désactivé ou rétrogradé");
+        }
+        return UserResponse.from(userRepository.save(target));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -142,6 +212,7 @@ public class AuthService {
 
     private Role parseRole(String raw) {
         if (!StringUtils.hasText(raw)) return Role.STUDENT;
+        if ("faculty".equalsIgnoreCase(raw.trim())) return Role.TEACHER;
         try {
             return Role.valueOf(raw.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {

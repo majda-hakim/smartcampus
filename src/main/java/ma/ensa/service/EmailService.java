@@ -54,25 +54,35 @@ public class EmailService {
 
     // ── Événement publié par BookingService ──────────────────────────────────
 
-    public enum Type { CREATED, STATUS_CHANGED, CANCELLED }
+    public enum Type { CREATED, STATUS_CHANGED, CANCELLED, MOVED }
 
     /** Données nécessaires à l'e-mail, copiées pendant la transaction. */
-    public record BookingNotification(Type type, Long bookingId, String userName, String userEmail,
+    public record BookingNotification(Type type, Long bookingId, Long userId, String userName, String userEmail,
                                       String facilityName, String facilityLocation, LocalDate date,
                                       LocalTime startTime, LocalTime endTime, Booking.Status status,
-                                      String adminNotes) {
+                                      String adminNotes, boolean emailNotificationsEnabled,
+                                      boolean arbitrationRequired) {
+
+        public BookingNotification(Type type, Long bookingId, Long userId, String userName, String userEmail,
+                                   String facilityName, String facilityLocation, LocalDate date,
+                                   LocalTime startTime, LocalTime endTime, Booking.Status status,
+                                   String adminNotes, boolean emailNotificationsEnabled) {
+            this(type, bookingId, userId, userName, userEmail, facilityName, facilityLocation, date,
+                    startTime, endTime, status, adminNotes, emailNotificationsEnabled, false);
+        }
 
         public static BookingNotification of(Type type, Booking b) {
-            return new BookingNotification(type, b.getId(), b.getUser().getName(), b.getUser().getEmail(),
+            return new BookingNotification(type, b.getId(), b.getUser().getId(), b.getUser().getName(), b.getUser().getEmail(),
                     b.getFacility().getName(), b.getFacility().getLocation(), b.getDate(),
-                    b.getStartTime(), b.getEndTime(), b.getStatus(), b.getAdminNotes());
+                    b.getStartTime(), b.getEndTime(), b.getStatus(), b.getAdminNotes(),
+                    b.getUser().isEmailNotificationsEnabled(), b.isArbitrationRequired());
         }
     }
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onBookingEvent(BookingNotification n) {
-        if (!enabled) {
+        if (!enabled || !n.emailNotificationsEnabled()) {
             log.debug("E-mail désactivé (app.mail.enabled=false) : réservation #{} {}", n.bookingId(), n.type());
             return;
         }
@@ -92,17 +102,21 @@ public class EmailService {
                     ? "confirmée" : "enregistrée (en attente de validation)";
             case STATUS_CHANGED -> "mise à jour : " + statusLabel(n.status()).toLowerCase(Locale.FRENCH);
             case CANCELLED -> "annulée";
+            case MOVED -> "déplacée";
         };
         return "Réservation n°%d %s | %s".formatted(n.bookingId(), what, n.facilityName());
     }
 
     static String buildHtml(BookingNotification n) {
         String intro = switch (n.type()) {
-            case CREATED -> n.status() == Booking.Status.CONFIRMED
+            case CREATED -> n.arbitrationRequired()
+                    ? "Votre demande prioritaire attend l'arbitrage d'un administrateur."
+                    : n.status() == Booking.Status.CONFIRMED
                     ? "Votre réservation est confirmée."
                     : "Votre demande de réservation a bien été enregistrée. Elle sera examinée par un administrateur.";
             case STATUS_CHANGED -> "Le statut de votre réservation a été modifié.";
             case CANCELLED -> "Votre réservation a été annulée.";
+            case MOVED -> "Votre réservation confirmée a été déplacée par un administrateur.";
         };
 
         String notesHtml = StringUtils.hasText(n.adminNotes())

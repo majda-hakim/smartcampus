@@ -78,7 +78,7 @@ const css = `
 
 /* Filtres */
 .sc-fac-filters { background: var(--sc-surface); border: 1px solid var(--sc-border-soft); border-radius: 18px; padding: 1rem; box-shadow: 0 18px 48px -24px rgba(15,23,42,.25); display: grid; gap: .9rem; }
-.sc-fac-filter-row { display: grid; grid-template-columns: minmax(0, 1fr) 200px 210px; gap: .75rem; }
+.sc-fac-filter-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, minmax(150px, 200px)); gap: .75rem; }
 .sc-fac-search { position: relative; }
 .sc-fac-search > svg { position: absolute; left: .9rem; top: 50%; transform: translateY(-50%); color: var(--sc-faint); width: 18px; height: 18px; pointer-events: none; }
 .sc-fac input.sc-input, .sc-fac select.sc-input, .sc-fac textarea.sc-input {
@@ -479,7 +479,7 @@ function FacilityFormModal({ initial, onClose, onSaved }) {
 }
 
 /* ── Panneau de disponibilités ────────────────────────────────────────── */
-function AvailabilityModal({ facility, onClose }) {
+function AvailabilityModal({ facility, onClose, isAuthenticated }) {
   // Initialise la vue sur la semaine courante et sur le jour sélectionné.
   const navigate = useNavigate()
   const today = useMemo(() => startOfDay(new Date()), [])
@@ -543,7 +543,12 @@ function AvailabilityModal({ facility, onClose }) {
             <button type="button" className="sc-btn sc-ghost" onClick={onClose}>Fermer</button>
             <button type="button" className="sc-btn sc-primary" disabled={!BOOKING_ENABLED || !selection}
               title={BOOKING_ENABLED ? undefined : 'Module Réservations non disponible pour le moment'}
-              onClick={() => navigate(`/book/${facility.id}`, { state: { date: selectedDate, ...selection } })}>
+              onClick={() => {
+                const destination = { pathname: `/book/${facility.id}`, state: { date: selectedDate, ...selection } }
+                navigate(isAuthenticated ? destination.pathname : '/login', {
+                  state: isAuthenticated ? destination.state : { from: destination },
+                })
+              }}>
               Réserver ce créneau
             </button>
           </div>
@@ -603,7 +608,7 @@ function AvailabilityModal({ facility, onClose }) {
    Page
    ══════════════════════════════════════════════════════════════════════════ */
 export default function FacilitiesPage() {
-  const { isAdmin } = useAuth()
+  const { isAdmin, user } = useAuth()
 
   // Résultat de la recherche et état global de chargement de la page.
   const [facilities, setFacilities] = useState([])
@@ -614,6 +619,11 @@ export default function FacilitiesPage() {
   const [search, setSearch] = useState('')
   const [type, setType] = useState('')
   const [minCapacity, setMinCapacity] = useState('')
+  const [amenity, setAmenity] = useState('')
+  const [availabilityDate, setAvailabilityDate] = useState('')
+  const [availabilityStart, setAvailabilityStart] = useState('')
+  const [availabilityEnd, setAvailabilityEnd] = useState('')
+  const [attendees, setAttendees] = useState('')
   const [sort, setSort] = useState('name')
   const [includeInactive, setIncludeInactive] = useState(false)
   // Attend la fin de la saisie avant d'envoyer la recherche au backend.
@@ -645,6 +655,13 @@ export default function FacilitiesPage() {
     if (debouncedSearch) params.search = debouncedSearch
     if (type) params.type = type
     if (minCapacity) params.minCapacity = minCapacity
+    if (amenity) params.amenity = amenity
+    if (availabilityDate && availabilityStart && availabilityEnd) {
+      params.date = availabilityDate
+      params.start_time = availabilityStart
+      params.end_time = availabilityEnd
+      if (attendees) params.attendees = attendees
+    }
     if (isAdmin && includeInactive) params.includeInactive = true
 
     api.get('/facilities', { params, signal: controller.signal })
@@ -652,12 +669,23 @@ export default function FacilitiesPage() {
       .catch((err) => { if (err.code !== 'ERR_CANCELED') setError(err.displayMessage || 'Impossible de charger les salles.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [debouncedSearch, type, minCapacity, includeInactive, isAdmin, reloadTick])
+  }, [debouncedSearch, type, minCapacity, amenity, availabilityDate, availabilityStart,
+    availabilityEnd, attendees, includeInactive, isAdmin, reloadTick])
 
   // Copie les salles avant le tri afin de ne jamais modifier directement l'état React.
   const sorted = useMemo(() => [...facilities].sort(SORTS[sort].fn), [facilities, sort])
-  const hasFilters = !!(search || type || minCapacity)
-  const resetFilters = () => { setSearch(''); setType(''); setMinCapacity('') }
+  const hasFilters = !!(search || type || minCapacity || amenity || availabilityDate
+    || availabilityStart || availabilityEnd || attendees)
+  const resetFilters = () => {
+    setSearch('')
+    setType('')
+    setMinCapacity('')
+    setAmenity('')
+    setAvailabilityDate('')
+    setAvailabilityStart('')
+    setAvailabilityEnd('')
+    setAttendees('')
+  }
 
   const upsert = (saved) => setFacilities((list) => {
     const exists = list.some((f) => f.id === saved.id)
@@ -719,9 +747,31 @@ export default function FacilitiesPage() {
             <select className="sc-input" value={minCapacity} onChange={(e) => setMinCapacity(e.target.value)} aria-label="Capacité minimale">
               {CAPACITY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
+            <select className="sc-input" value={amenity} onChange={(e) => setAmenity(e.target.value)} aria-label="Équipement">
+              <option value="">Tous les équipements</option>
+              {AMENITY_SUGGESTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
             <select className="sc-input" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Trier par">
               {Object.entries(SORTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
             </select>
+          </div>
+          <div className="sc-fac-filter-row">
+            <label className="sc-field">Date souhaitée
+              <input className="sc-input" type="date" min={toISODate(new Date())} value={availabilityDate}
+                onChange={(e) => setAvailabilityDate(e.target.value)} />
+            </label>
+            <label className="sc-field">Début
+              <input className="sc-input" type="time" min="08:00" max="20:00" step={1800} value={availabilityStart}
+                onChange={(e) => setAvailabilityStart(e.target.value)} />
+            </label>
+            <label className="sc-field">Fin
+              <input className="sc-input" type="time" min="08:00" max="20:00" step={1800} value={availabilityEnd}
+                onChange={(e) => setAvailabilityEnd(e.target.value)} />
+            </label>
+            <label className="sc-field">Participants
+              <input className="sc-input" type="number" min="1" step="1" value={attendees}
+                onChange={(e) => setAttendees(e.target.value)} placeholder="Nombre" />
+            </label>
           </div>
           <div className="sc-fac-pills" role="group" aria-label="Filtrer par type">
             <button type="button" className="sc-pill" aria-pressed={type === ''} onClick={() => setType('')}><I.Grid />Toutes</button>
@@ -783,7 +833,7 @@ export default function FacilitiesPage() {
         <FacilityFormModal initial={formTarget} onClose={() => setFormTarget(undefined)} onSaved={handleSaved} />
       )}
 
-      {viewTarget && <AvailabilityModal facility={viewTarget} onClose={() => setViewTarget(null)} />}
+      {viewTarget && <AvailabilityModal facility={viewTarget} isAuthenticated={!!user} onClose={() => setViewTarget(null)} />}
 
       {confirmTarget && (
         <Modal size="sc-sm" labelId="confirm-title" title="Désactiver cette salle ?"

@@ -2,14 +2,19 @@ package ma.ensa.service;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import ma.ensa.dto.request.BookingArbitrationRequest;
 import ma.ensa.dto.request.BookingRequest;
 import ma.ensa.dto.request.UpdateBookingRequest;
 import ma.ensa.dto.response.BookingResponse;
 import ma.ensa.entity.Booking;
 import ma.ensa.entity.Booking.Status;
+import ma.ensa.entity.AcademicDepartment;
+import ma.ensa.entity.AcademicGroup;
 import ma.ensa.entity.Facility;
 import ma.ensa.entity.User;
 import ma.ensa.repository.BookingRepository;
+import ma.ensa.repository.FacilityClosureRepository;
+import ma.ensa.repository.FacilityRepository;
 import ma.ensa.repository.UserRepository;
 import ma.ensa.service.EmailService.BookingNotification;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -29,6 +34,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,24 +67,31 @@ class BookingServiceTest {
     private static final List<Status> BLOCKING = List.of(Status.CONFIRMED, Status.PENDING);
 
     @Mock private BookingRepository bookingRepository;
+    @Mock private FacilityRepository facilityRepository;
     @Mock private UserRepository userRepository;
     @Mock private EntityManager entityManager;
     @Mock private ApplicationEventPublisher events;
+    @Mock private FacilityClosureRepository closureRepository;
 
     private BookingService service;
 
     private final User student = user(1L, User.Role.STUDENT);
     private final User otherStudent = user(2L, User.Role.STUDENT);
+    private final User teacher = user(3L, User.Role.TEACHER);
     private final User admin = user(9L, User.Role.ADMIN);
 
     @BeforeEach
     void setUp() {
-        service = spy(new BookingService(bookingRepository, userRepository, entityManager, events));
+        service = spy(new BookingService(bookingRepository, facilityRepository, userRepository,
+                entityManager, events, closureRepository));
         doReturn(NOW).when(service).now();
 
         when(userRepository.getReferenceById(anyLong()))
-                .thenAnswer(inv -> List.of(student, otherStudent, admin).stream()
+                .thenAnswer(inv -> List.of(student, otherStudent, teacher, admin).stream()
                         .filter(u -> u.getId().equals(inv.getArgument(0))).findFirst().orElseThrow());
+        when(entityManager.find(eq(User.class), anyLong(), eq(LockModeType.PESSIMISTIC_WRITE)))
+                .thenAnswer(inv -> List.of(student, otherStudent, teacher, admin).stream()
+                        .filter(u -> u.getId().equals(inv.getArgument(1))).findFirst().orElse(null));
         when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> {
             Booking b = inv.getArgument(0);
             if (b.getId() == null) b.setId(100L);
@@ -89,6 +104,25 @@ class BookingServiceTest {
     // ═════════════════════════════════════════════════════════════════════════
     @Nested
     class Creation {
+
+        @Test
+        void reservationEtReponseConserventLeGroupeDeLEtudiant() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+            AcademicGroup group = AcademicGroup.builder()
+                    .department(AcademicDepartment.builder().name("Mathématiques et Informatique").build())
+                    .groupCode("C1")
+                    .build();
+            student.setAcademicGroup(group);
+
+            BookingResponse response = service.create(
+                    request(f.getId(), TOMORROW, "09:00", "10:00", 20), student);
+
+            assertThat(response.getAcademicGroup()).isEqualTo("C1");
+            assertThat(response.getAcademicDepartment()).isEqualTo("Mathématiques et Informatique");
+            ArgumentCaptor<Booking> saved = ArgumentCaptor.forClass(Booking.class);
+            verify(bookingRepository).save(saved.capture());
+            assertThat(saved.getValue().getAcademicGroup()).isEqualTo(group);
+        }
 
         @Test
         void salleSansValidation_statutConfirmed() {
@@ -119,6 +153,46 @@ class BookingServiceTest {
             BookingResponse res = service.create(request(f.getId(), TOMORROW, "09:00", "11:00", 20), student);
 
             assertThat(res.getStatus()).isEqualTo("pending");
+        }
+
+        @Test
+        void serieRecurrenteCreeToutesLesOccurrencesHebdomadaires() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+            BookingRequest req = request(f.getId(), TOMORROW, "09:00", "10:00", 5);
+            req.setRecurrenceEndDate(TOMORROW.plusWeeks(2));
+
+            List<BookingResponse> created = service.createRecurring(req, student);
+
+            assertThat(created).hasSize(3)
+                    .extracting(BookingResponse::getDate)
+                    .containsExactly(TOMORROW, TOMORROW.plusWeeks(1), TOMORROW.plusWeeks(2));
+            assertThat(created).extracting(BookingResponse::getSeriesId).doesNotContainNull().containsOnly(created.get(0).getSeriesId());
+        }
+
+        @Test
+        void serieRecurrenteConflitSurUneOccurrenceNeCreeAucuneReservation() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+            LocalDate conflictDate = TOMORROW.plusWeeks(1);
+            BookingRequest req = request(f.getId(), TOMORROW, "09:00", "10:00", 5);
+            req.setRecurrenceEndDate(conflictDate);
+            Booking conflict = booking(77L, otherStudent, f, conflictDate, "09:00", "10:00", Status.CONFIRMED);
+            when(bookingRepository.findConflicts(eq(10L), eq(conflictDate), any(), any(), any(), isNull()))
+                    .thenReturn(List.of(conflict));
+
+            assertError(() -> service.createRecurring(req, student), HttpStatus.CONFLICT, "déjà réservée");
+
+            verify(bookingRepository, never()).save(any());
+            verify(events, never()).publishEvent(any(Object.class));
+        }
+
+        @Test
+        void fermetureInterditUneReservation() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+            when(closureRepository.isClosed(f.getId(), TOMORROW)).thenReturn(true);
+
+            assertError(() -> service.create(request(f.getId(), TOMORROW, "09:00", "10:00", 5), student),
+                    HttpStatus.BAD_REQUEST, "fermée");
+            verify(bookingRepository, never()).save(any());
         }
 
         @Test
@@ -155,21 +229,50 @@ class BookingServiceTest {
         }
 
         @Test
-        void dureeDeHuitHeuresExactement_acceptee() {
+        void dureeDeQuatreHeuresExactement_acceptee() {
             Facility f = givenFacility(facility(10L, 30, false, true));
 
-            BookingResponse res = service.create(request(f.getId(), TOMORROW, "08:00", "16:00", 5), student);
+            BookingResponse res = service.create(request(f.getId(), TOMORROW, "08:00", "12:00", 5), student);
 
             assertThat(res.getStatus()).isEqualTo("confirmed");
         }
 
         @Test
-        void dureeSuperieureAHuitHeures_400() {
+        void dureeSuperieureAQuatreHeures_400() {
             Facility f = givenFacility(facility(10L, 30, false, true));
 
-            // 8 h 01 : refusé (l'original tronquait aux heures et acceptait jusqu'à 8 h 59)
-            assertError(() -> service.create(request(f.getId(), TOMORROW, "08:00", "16:01", 5), student),
-                    HttpStatus.BAD_REQUEST, "8 heures");
+            assertError(() -> service.create(request(f.getId(), TOMORROW, "08:00", "12:30", 5), student),
+                    HttpStatus.BAD_REQUEST, "30 minutes et 4 heures");
+        }
+
+        @Test
+        void dureeInferieureA30Minutes_400() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+
+            assertError(() -> service.create(request(f.getId(), TOMORROW, "09:00", "09:15", 5), student),
+                    HttpStatus.BAD_REQUEST, "30 minutes");
+        }
+
+        @Test
+        void dimancheEtHeuresHorsPlageRefuses() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+
+            assertError(() -> service.create(request(f.getId(), TOMORROW.with(java.time.DayOfWeek.SUNDAY),
+                    "09:00", "10:00", 5), student), HttpStatus.BAD_REQUEST, "dimanche");
+            assertError(() -> service.create(request(f.getId(), TOMORROW, "19:30", "20:30", 5), student),
+                    HttpStatus.BAD_REQUEST, "08:00 et 20:00");
+        }
+
+        @Test
+        void quotaEtudiantBloqueUneSerieQuiDepasseTroisReservations() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+            BookingRequest req = request(f.getId(), TOMORROW, "09:00", "10:00", 5);
+            req.setRecurrenceEndDate(TOMORROW.plusWeeks(1));
+            when(bookingRepository.countActiveForUser(eq(student.getId()), any(), any(), eq(BLOCKING), isNull()))
+                    .thenReturn(2L);
+
+            assertError(() -> service.createRecurring(req, student), HttpStatus.CONFLICT, "plus de 3");
+            verify(bookingRepository, never()).save(any());
         }
 
         @Test
@@ -226,6 +329,91 @@ class BookingServiceTest {
                     HttpStatus.CONFLICT, "10:00 – 12:00");
             verify(bookingRepository, never()).save(any());
             verify(events, never()).publishEvent(any(Object.class));
+        }
+
+        @Test
+        void demandeEnseignanteSupplanteUneDemandeEtudianteEnAttente() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+            Booking studentPending = booking(50L, student, f, TOMORROW, "10:00", "12:00", Status.PENDING);
+            when(bookingRepository.findConflicts(eq(10L), eq(TOMORROW), any(), any(), any(), isNull()))
+                    .thenReturn(List.of(studentPending));
+
+            BookingResponse response = service.create(
+                    request(f.getId(), TOMORROW, "10:00", "12:00", 5), teacher);
+
+            assertThat(response.getStatus()).isEqualTo("confirmed");
+            assertThat(response.getPriorityLevel()).isEqualTo(2);
+            assertThat(studentPending.getStatus()).isEqualTo(Status.REJECTED);
+            assertThat(studentPending.getAdminNotes()).contains("demande enseignante prioritaire");
+            verify(events, org.mockito.Mockito.times(2)).publishEvent(any(Object.class));
+        }
+
+        @Test
+        void demandeEnseignanteNeDeplacePasElleMemeUneReservationEtudianteConfirmee() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+            Booking studentConfirmed = booking(50L, student, f, TOMORROW, "10:00", "12:00", Status.CONFIRMED);
+            when(bookingRepository.findConflicts(eq(10L), eq(TOMORROW), any(), any(), any(), isNull()))
+                    .thenReturn(List.of(studentConfirmed));
+
+            BookingResponse response = service.create(
+                    request(f.getId(), TOMORROW, "10:00", "12:00", 5), teacher);
+
+            assertThat(response.getStatus()).isEqualTo("pending");
+            assertThat(response.isArbitrationRequired()).isTrue();
+            assertThat(studentConfirmed.getStatus()).isEqualTo(Status.CONFIRMED);
+            verify(bookingRepository).save(any(Booking.class));
+        }
+    }
+
+    @Nested
+    class Arbitration {
+
+        @Test
+        void adminDeplaceEtudiantAvecMotifPuisConfirmeDemandeEnseignante() {
+            Facility requestedFacility = facility(10L, 30, false, true);
+            requestedFacility.setFacilityType("room");
+            Facility alternative = facility(20L, 30, false, true);
+            alternative.setFacilityType("room");
+            when(entityManager.find(Facility.class, 10L, LockModeType.PESSIMISTIC_WRITE))
+                    .thenReturn(requestedFacility);
+            when(entityManager.find(Facility.class, 20L, LockModeType.PESSIMISTIC_WRITE))
+                    .thenReturn(alternative);
+
+            Booking teacherRequest = booking(70L, teacher, requestedFacility, TOMORROW,
+                    "10:00", "12:00", Status.PENDING);
+            teacherRequest.setArbitrationRequired(true);
+            Booking studentReservation = booking(71L, student, requestedFacility, TOMORROW,
+                    "10:00", "12:00", Status.CONFIRMED);
+            when(bookingRepository.findWithDetailsById(70L)).thenReturn(Optional.of(teacherRequest));
+            when(bookingRepository.findWithDetailsByIdForUpdate(71L)).thenReturn(Optional.of(studentReservation));
+            when(bookingRepository.findConflicts(eq(10L), eq(TOMORROW), any(), any(), any(), eq(70L)))
+                    .thenReturn(List.of(studentReservation), List.of());
+
+            BookingArbitrationRequest.Displacement displacement = new BookingArbitrationRequest.Displacement();
+            displacement.setStudentBookingId(71L);
+            displacement.setAlternativeFacilityId(20L);
+            BookingArbitrationRequest req = new BookingArbitrationRequest();
+            req.setJustification("Priorité pédagogique justifiée");
+            req.setDisplacements(List.of(displacement));
+
+            var result = service.arbitrate(70L, req, admin);
+
+            assertThat(result.teacherBooking().getStatus()).isEqualTo("confirmed");
+            assertThat(result.movedBookings()).singleElement()
+                    .satisfies(moved -> {
+                        assertThat(moved.getFacilityId()).isEqualTo(20L);
+                        assertThat(moved.getAdminNotes()).contains("Priorité pédagogique justifiée");
+                    });
+            assertThat(studentReservation.getStatus()).isEqualTo(Status.CONFIRMED);
+            assertThat(studentReservation.getFacility()).isSameAs(alternative);
+            assertThat(teacherRequest.isArbitrationRequired()).isFalse();
+            ArgumentCaptor<Object> published = ArgumentCaptor.forClass(Object.class);
+            verify(events, org.mockito.Mockito.times(2)).publishEvent(published.capture());
+            assertThat(published.getAllValues())
+                    .extracting(event -> ((BookingNotification) event).type())
+                    .containsExactly(EmailService.Type.MOVED, EmailService.Type.STATUS_CHANGED);
+            assertThat(((BookingNotification) published.getAllValues().get(0)).adminNotes())
+                    .contains("Priorité pédagogique justifiée");
         }
     }
 
@@ -299,7 +487,7 @@ class BookingServiceTest {
             givenBooking(booking(5L, student, f, TOMORROW, "09:00", "10:00", Status.CONFIRMED));
 
             assertError(() -> service.update(5L, update(null, "08:00", "17:00"), student),
-                    HttpStatus.BAD_REQUEST, "8 heures");
+                    HttpStatus.BAD_REQUEST, "4 heures");
         }
 
         @Test
@@ -387,6 +575,19 @@ class BookingServiceTest {
             assertThat(res.getStatus()).isEqualTo("confirmed");
             assertThat(res.getAdminNotes()).isEqualTo("Validé, clés à l'accueil");
             assertThat(publishedNotification().status()).isEqualTo(Status.CONFIRMED);
+        }
+
+        @Test
+        void adminNePeutPasConfirmerDirectementUneDemandeAvecArbitrageRequis() {
+            Facility f = givenFacility(facility(10L, 30, false, true));
+            Booking request = booking(5L, teacher, f, TOMORROW, "09:00", "10:00", Status.PENDING);
+            request.setArbitrationRequired(true);
+            givenBooking(request);
+            UpdateBookingRequest req = new UpdateBookingRequest();
+            req.setStatus("confirmed");
+
+            assertError(() -> service.update(5L, req, admin), HttpStatus.CONFLICT, "arbitrage");
+            verify(bookingRepository, never()).save(any());
         }
 
         @Test
@@ -501,6 +702,26 @@ class BookingServiceTest {
             assertError(() -> service.getById(5L, student), HttpStatus.FORBIDDEN, "Accès refusé");
             assertThat(service.getById(5L, admin).getId()).isEqualTo(5L);
         }
+    }
+
+    @Test
+    void exportCalendrierIcsContientUnEvenementEchappeEnUtc() {
+        Facility f = facility(10L, 30, false, true);
+        f.setLocation("Bâtiment A, salle;1");
+        Booking booking = booking(22L, student, f, TOMORROW, "10:00", "11:00", Status.PENDING);
+        booking.setPurpose("TP, réseaux; niveau 2");
+        when(bookingRepository.findByUser_IdOrderByCreatedAtDesc(student.getId())).thenReturn(List.of(booking));
+
+        String calendar = service.calendarIcs(student);
+
+        String expectedStart = LocalDateTime.of(TOMORROW, LocalTime.of(10, 0))
+                .atZone(ZoneId.of("Africa/Casablanca"))
+                .withZoneSameInstant(ZoneOffset.UTC)
+                .format(DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'"));
+        assertThat(calendar).contains("BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:booking-22@smartcampus",
+                "DTSTART:" + expectedStart, "STATUS:TENTATIVE",
+                "SUMMARY:Réservation - Salle 10", "LOCATION:Bâtiment A\\, salle\\;1",
+                "DESCRIPTION:TP\\, réseaux\\; niveau 2", "END:VCALENDAR");
     }
 
     // ── Outils ───────────────────────────────────────────────────────────────

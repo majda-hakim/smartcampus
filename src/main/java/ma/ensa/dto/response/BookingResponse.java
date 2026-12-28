@@ -6,11 +6,13 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import ma.ensa.entity.Booking;
+import ma.ensa.entity.User;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Réservation renvoyée par l'API. Le statut est en minuscules
@@ -28,9 +30,12 @@ public class BookingResponse {
     private Long userId;
     private String userName;
     private String userEmail;
+    private String role;
     private Long facilityId;
     private String facilityName;
     private String facilityLocation;
+    private String academicDepartment;
+    private String academicGroup;
     private LocalDate date;
 
     @JsonFormat(pattern = "HH:mm")
@@ -43,6 +48,9 @@ public class BookingResponse {
     private String purpose;
     private Integer attendees;
     private String adminNotes;
+    private UUID seriesId;
+    private int priorityLevel;
+    private boolean arbitrationRequired;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -52,9 +60,13 @@ public class BookingResponse {
                 .userId(b.getUser().getId())
                 .userName(b.getUser().getName())
                 .userEmail(b.getUser().getEmail())
+                .role(b.getUser().getRole().name().toLowerCase(Locale.ROOT))
                 .facilityId(b.getFacility().getId())
                 .facilityName(b.getFacility().getName())
                 .facilityLocation(b.getFacility().getLocation())
+                .academicDepartment(b.getAcademicGroup() == null ? null
+                        : b.getAcademicGroup().getDepartment().getName())
+                .academicGroup(b.getAcademicGroup() == null ? null : b.getAcademicGroup().getGroupCode())
                 .date(b.getDate())
                 .startTime(b.getStartTime())
                 .endTime(b.getEndTime())
@@ -62,8 +74,17 @@ public class BookingResponse {
                 .purpose(b.getPurpose())
                 .attendees(b.getAttendees())
                 .adminNotes(b.getAdminNotes())
+                .seriesId(b.getSeriesId())
+                .priorityLevel(priorityLevel(b.getUser().getRole()))
+                .arbitrationRequired(b.isArbitrationRequired())
                 .createdAt(b.getCreatedAt())
                 .updatedAt(b.getUpdatedAt())
                 .build();
+    }
+
+    private static int priorityLevel(User.Role role) {
+        if (role == User.Role.TEACHER) return 2;
+        if (role == User.Role.STUDENT) return 1;
+        return 0;
     }
 }

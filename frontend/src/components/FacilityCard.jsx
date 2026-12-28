@@ -74,6 +74,10 @@ const css = `
 .sc-fcard-meta { display: flex; flex-wrap: wrap; gap: .4rem 1rem; color: var(--sc-muted); font-size: .84rem; }
 .sc-fcard-meta span { display: inline-flex; align-items: center; gap: .35rem; }
 .sc-fcard-meta svg { width: 15px; height: 15px; color: var(--sc-faint); }
+.sc-fcard-departments { margin: -.3rem 0 0; color: var(--sc-muted); font-size: .78rem; line-height: 1.4; }
+.sc-fcard-departments strong { color: var(--sc-text-2); }
+.sc-fcard-group { margin: -.3rem 0 0; color: var(--sc-muted); font-size: .78rem; }
+.sc-fcard-group strong { color: var(--sc-text-2); }
 .sc-fcard-desc { margin: 0; color: var(--sc-text-3); font-size: .86rem; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sc-fcard-tags { display: flex; flex-wrap: wrap; gap: .35rem; }
 .sc-fcard-tag { padding: .2rem .55rem; border-radius: 8px; background: var(--sc-neutral-bg); color: var(--sc-text-2); font-size: .74rem; font-weight: 500; }
@@ -122,6 +126,8 @@ export default function FacilityCard({ facility, onView, isAdmin = false, onEdit
     name, location, capacity, description, amenities = [],
     facility_type: type, image_url: imageUrl, requires_approval: requiresApproval, is_active: isActive,
   } = facility
+  const departments = facility.academic_departments
+    || (facility.academic_department ? [facility.academic_department] : [])
   const info = typeInfo(type)
   const visibleTags = amenities.slice(0, 3)
   const extraTags = amenities.length - visibleTags.length
@@ -147,6 +153,14 @@ export default function FacilityCard({ facility, onView, isAdmin = false, onEdit
           <span><Ico.Pin />{location}</span>
           <span><Ico.Users />{capacity} {capacity > 1 ? 'places' : 'place'}</span>
         </div>
+        {departments.length > 0 && (
+          <p className="sc-fcard-departments">
+            <strong>Départements concernés :</strong> {departments.join(' · ')}
+          </p>
+        )}
+        {facility.academic_group && (
+          <p className="sc-fcard-group"><strong>Classe :</strong> {facility.academic_group}</p>
+        )}
 
         {description && <p className="sc-fcard-desc">{description}</p>}
 

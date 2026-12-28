@@ -24,6 +24,20 @@ public interface FacilityRepository extends JpaRepository<Facility, Long>, JpaSp
     // Recherche une salle uniquement lorsqu'elle est actuellement active.
     Optional<Facility> findByIdAndIsActiveTrue(Long id);
 
+    @Query("""
+        SELECT f FROM Facility f
+        WHERE f.isActive = true
+          AND f.facilityType = :facilityType
+          AND f.capacity >= :capacity
+          AND f.id <> :excludedId
+        ORDER BY f.name
+        """)
+    List<Facility> findAlternativeFacilities(@Param("facilityType") String facilityType,
+                                             @Param("capacity") int capacity,
+                                             @Param("excludedId") Long excludedId);
+
+    long countByIsActiveTrue();
+
     /**
      * Créneaux occupés d'une salle sur une période, utilisés pour calculer
      * les disponibilités. Projection en lecture seule sur l'entité Booking :

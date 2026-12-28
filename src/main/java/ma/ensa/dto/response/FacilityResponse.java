@@ -9,6 +9,7 @@ import ma.ensa.entity.Facility;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 @Data
@@ -31,6 +32,10 @@ public class FacilityResponse {
     private List<String> amenities;
     // Catégorie fonctionnelle de la salle.
     private String facilityType;
+    /** Compatibilité historique : premier département associé, trié par nom. */
+    private String academicDepartment;
+    private List<String> academicDepartments;
+    private String academicGroup;
     // URL de l'image associée à la salle.
     private String imageUrl;
     // Indique si les réservations nécessitent une approbation administrative.
@@ -47,6 +52,17 @@ public class FacilityResponse {
 
     // Construit une réponse sûre à partir d'une entité, en gérant une liste d'équipements absente.
     public static FacilityResponse from(Facility f) {
+        LinkedHashSet<String> departmentNames = new LinkedHashSet<>();
+        if (f.getAcademicDepartment() != null) {
+            departmentNames.add(f.getAcademicDepartment().getName());
+        }
+        if (f.getAcademicDepartments() != null) {
+            f.getAcademicDepartments().stream()
+                    .map(department -> department.getName())
+                    .sorted()
+                    .forEach(departmentNames::add);
+        }
+        List<String> sortedDepartments = departmentNames.stream().sorted().toList();
         return FacilityResponse.builder()
                 .id(f.getId())
                 .name(f.getName())
@@ -55,6 +71,9 @@ public class FacilityResponse {
                 .description(f.getDescription())
                 .amenities(f.getAmenities() != null ? new ArrayList<>(f.getAmenities()) : new ArrayList<>())
                 .facilityType(f.getFacilityType())
+                .academicDepartment(sortedDepartments.isEmpty() ? null : sortedDepartments.get(0))
+                .academicDepartments(sortedDepartments)
+                .academicGroup(f.getAcademicGroup() == null ? null : f.getAcademicGroup().getGroupCode())
                 .imageUrl(f.getImageUrl())
                 .requiresApproval(f.isRequiresApproval())
                 .active(f.isActive())

@@ -281,7 +281,8 @@ export default function LoginPage() {
   const { login, user, loading: sessionLoading, sessionExpired } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = location.state?.from?.pathname || '/'
+  const returnTo = location.state?.from
+  const from = returnTo?.pathname || '/'
 
   const [form, setForm] = useState({ email: location.state?.email || '', password: '' })
   const [touched, setTouched] = useState({})
@@ -312,7 +313,7 @@ export default function LoginPage() {
     setServerError('')
     try {
       await login(form.email, form.password)
-      navigate(from, { replace: true })
+      navigate(from, { replace: true, state: returnTo?.state })
     } catch (err) {
       setServerError(err.displayMessage || 'Connexion impossible.')
       setForm((f) => ({ ...f, password: '' }))

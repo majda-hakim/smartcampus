@@ -99,7 +99,7 @@ export default function DashboardPage() {
 
   const people = useMemo(() => {
     if (!users) return null
-    const byRole = { student: 0, faculty: 0, admin: 0 }
+    const byRole = { student: 0, teacher: 0, admin: 0 }
     users.forEach((u) => { if (byRole[u.role] !== undefined) byRole[u.role] += 1 })
     return { total: users.length, ...byRole }
   }, [users])
@@ -162,7 +162,7 @@ export default function DashboardPage() {
         )}
         {people && (
           <Kpi icon={<Icon.Users />} label="Comptes" tone="info" value={people.total}
-            hint={`${people.student} étudiant(s) · ${people.faculty} enseignant(s) · ${people.admin} admin`} />
+            hint={`${people.student} étudiant(s) · ${people.teacher} enseignant(s) · ${people.admin} admin`} />
         )}
       </section>
 

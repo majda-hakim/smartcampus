@@ -12,13 +12,14 @@
  * @param onCancel   (optionnel) bouton « Annuler »
  */
 import { useMemo, useState } from 'react'
-import { format, parseISO } from 'date-fns'
+import { addDays, format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import { api } from '../context/AuthContext'
 import AvailabilityGrid from './AvailabilityGrid'
 import { Ico } from './BookingLayout'
 
-const MAX_MINUTES = 8 * 60
+const MIN_MINUTES = 30
+const MAX_MINUTES = 4 * 60
 const PURPOSE_MAX = 500
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -41,8 +42,15 @@ function validate(v, capacity) {
   if (!e.start_time && !e.end_time) {
     const duration = toMinutes(v.end_time) - toMinutes(v.start_time)
     if (duration <= 0) e.end_time = 'L\'heure de fin doit être après l\'heure de début.'
-    else if (duration > MAX_MINUTES) e.end_time = 'Une réservation ne peut pas dépasser 8 heures.'
+    else if (duration < MIN_MINUTES || duration > MAX_MINUTES)
+      e.end_time = 'La durée doit être comprise entre 30 minutes et 4 heures.'
+    else if (toMinutes(v.start_time) % 30 !== 0 || toMinutes(v.end_time) % 30 !== 0)
+      e.end_time = 'Les horaires doivent respecter des créneaux de 30 minutes.'
+    else if (toMinutes(v.start_time) < 8 * 60 || toMinutes(v.end_time) > 20 * 60)
+      e.end_time = 'Les réservations sont possibles entre 08:00 et 20:00.'
   }
+  if (v.date && new Date(`${v.date}T12:00:00`).getDay() === 0)
+    e.date = 'Les réservations ne sont pas autorisées le dimanche.'
   if (!e.date && !e.start_time && new Date(`${v.date}T${v.start_time}`) < new Date()) {
     e.start_time = 'Ce créneau est déjà passé.'
   }
@@ -64,12 +72,16 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
     end_time: booking?.end_time || initial?.end || '',
     attendees: String(booking?.attendees ?? 1),
     purpose: booking?.purpose || '',
+    recurrence_end_date: '',
   }))
   const [submitted, setSubmitted] = useState(false)
   const [serverError, setServerError] = useState('')
   const [serverFieldErrors, setServerFieldErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [gridKey, setGridKey] = useState(0)
+  const [canJoinWaitlist, setCanJoinWaitlist] = useState(false)
+  const [joiningWaitlist, setJoiningWaitlist] = useState(false)
+  const [waitlistSuccess, setWaitlistSuccess] = useState('')
 
   const clientErrors = useMemo(() => validate(values, facility.capacity), [values, facility.capacity])
   const errors = submitted ? { ...serverFieldErrors, ...clientErrors } : serverFieldErrors
@@ -83,6 +95,8 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
   const update = (field, value) => {
     setValues((v) => ({ ...v, [field]: value }))
     setServerError('')
+    setCanJoinWaitlist(false)
+    setWaitlistSuccess('')
     setServerFieldErrors((fe) => {
       if (!(field in fe)) return fe
       const rest = { ...fe }
@@ -96,6 +110,8 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
     if (!slot) return
     setValues((v) => ({ ...v, start_time: slot.start, end_time: slot.end }))
     setServerError('')
+    setCanJoinWaitlist(false)
+    setWaitlistSuccess('')
     setServerFieldErrors({})
   }
 
@@ -110,6 +126,7 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
       end_time: values.end_time,
       attendees: Number(values.attendees),
       purpose: values.purpose.trim(),
+      ...(values.recurrence_end_date ? { recurrence_end_date: values.recurrence_end_date } : {}),
     }
     setSaving(true)
     setServerError('')
@@ -117,14 +134,38 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
       const { data } = editing
         ? await api.put(`/bookings/${booking.id}`, payload)
         : await api.post('/bookings', { facility_id: facility.id, ...payload })
-      onSuccess(data.data)
+      onSuccess({ booking: data.data, occurrenceCount: data.occurrence_count || 1 })
     } catch (err) {
-      setServerError(err.displayMessage || 'La réservation n\'a pas pu être enregistrée.')
+      const message = err.displayMessage || 'La réservation n\'a pas pu être enregistrée.'
+      setServerError(message)
       setServerFieldErrors(err.fieldErrors || {})
+      setCanJoinWaitlist(!editing && err.response?.status === 409
+        && /déjà réservée|demande antérieure|priorité égale/i.test(message))
       // Le créneau a pu être pris entre-temps : on rafraîchit la grille.
       if (err.response?.status === 409) setGridKey((k) => k + 1)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const joinWaitlist = async () => {
+    setJoiningWaitlist(true)
+    setCanJoinWaitlist(false)
+    try {
+      await api.post('/waitlist', {
+        facility_id: facility.id,
+        date: values.date,
+        start_time: values.start_time,
+        end_time: values.end_time,
+        attendees: Number(values.attendees),
+        purpose: values.purpose.trim(),
+      })
+      setWaitlistSuccess('Vous êtes inscrit sur la liste d’attente. Vous recevrez une notification si le créneau se libère.')
+      setServerError('')
+    } catch (err) {
+      setServerError(err.displayMessage || 'Impossible de rejoindre la liste d’attente.')
+    } finally {
+      setJoiningWaitlist(false)
     }
   }
 
@@ -175,13 +216,13 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
           <div className="sc-row">
             <div className="sc-field">
               <label htmlFor="bk-start_time">Début</label>
-              <input type="time" className="sc-input" value={values.start_time}
+              <input type="time" className="sc-input" min="08:00" max="20:00" step={1800} value={values.start_time}
                 onChange={onField('start_time')} required {...fieldProps('start_time')} />
               {fieldError('start_time')}
             </div>
             <div className="sc-field">
               <label htmlFor="bk-end_time">Fin</label>
-              <input type="time" className="sc-input" value={values.end_time}
+              <input type="time" className="sc-input" min="08:00" max="20:00" step={1800} value={values.end_time}
                 onChange={onField('end_time')} required {...fieldProps('end_time')} />
               {fieldError('end_time')}
             </div>
@@ -190,7 +231,7 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
               <span style={{ height: 44, display: 'flex', alignItems: 'center', fontWeight: 600,
                 color: duration > MAX_MINUTES || (timesValid && duration <= 0) ? 'var(--sc-danger)' : undefined }}>
                 {timesValid && duration > 0 ? formatDuration(duration) : '—'}
-                <small className="sc-muted" style={{ fontWeight: 400, marginLeft: '.4rem' }}>(8 h max.)</small>
+                <small className="sc-muted" style={{ fontWeight: 400, marginLeft: '.4rem' }}>(30 min – 4 h)</small>
               </span>
             </div>
           </div>
@@ -217,6 +258,21 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
         </div>
       </section>
 
+      {!editing && (
+        <section>
+          <h2 className="sc-section-title"><b>3</b>Récurrence</h2>
+          <div className="sc-field" style={{ maxWidth: 320 }}>
+            <label htmlFor="bk-recurrence-end">Répéter chaque semaine jusqu&apos;au (facultatif)</label>
+            <input id="bk-recurrence-end" type="date" className="sc-input"
+              min={values.date ? format(addDays(parseISO(values.date), 7), 'yyyy-MM-dd') : undefined}
+              max={values.date ? format(addDays(parseISO(values.date), 90), 'yyyy-MM-dd') : undefined}
+              value={values.recurrence_end_date}
+              onChange={onField('recurrence_end_date')} />
+            <small className="sc-muted">Toute la série sera refusée si une seule occurrence est indisponible.</small>
+          </div>
+        </section>
+      )}
+
       {/* Récapitulatif */}
       {values.date && timesValid && duration > 0 && (
         <div className="sc-alert sc-info" role="status">
@@ -230,9 +286,15 @@ export default function BookingForm({ facility, booking, initial, onSuccess, onC
       )}
 
       {serverError && <div className="sc-alert" role="alert"><Ico.Alert />{serverError}</div>}
+      {waitlistSuccess && <div className="sc-alert sc-info" role="status">{waitlistSuccess}</div>}
 
       <div style={{ display: 'flex', gap: '.75rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         {onCancel && <button type="button" className="sc-btn sc-ghost" onClick={onCancel} disabled={saving}>Annuler</button>}
+        {canJoinWaitlist && !values.recurrence_end_date && (
+          <button type="button" className="sc-btn sc-ghost" onClick={joinWaitlist} disabled={joiningWaitlist}>
+            {joiningWaitlist ? 'Inscription…' : 'Rejoindre la liste d’attente'}
+          </button>
+        )}
         <button type="submit" className="sc-btn sc-primary" disabled={saving}>
           {saving && <span className="sc-spin" aria-hidden="true" />}
           {editing ? 'Enregistrer les modifications'

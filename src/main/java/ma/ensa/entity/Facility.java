@@ -5,7 +5,9 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 // Entité JPA représentant une salle ou une infrastructure disponible sur le campus.
 @Entity
@@ -44,6 +46,21 @@ public class Facility {
     // Catégorie de la salle : room, lab, auditorium, study_room, sports, gym ou other.
     @Column(name = "facility_type", length = 50)
     private String facilityType;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "academic_department_id")
+    private AcademicDepartment academicDepartment;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "facility_academic_departments",
+            joinColumns = @JoinColumn(name = "facility_id"),
+            inverseJoinColumns = @JoinColumn(name = "department_id"))
+    @Builder.Default
+    private Set<AcademicDepartment> academicDepartments = new LinkedHashSet<>();
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "academic_group_id")
+    private AcademicGroup academicGroup;
 
     // URL optionnelle de l'image illustrant la salle.
     @Column(name = "image_url")

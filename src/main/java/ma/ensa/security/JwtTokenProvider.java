@@ -39,11 +39,17 @@ public class JwtTokenProvider {
     @Value("${app.jwt.expiration-ms:${JWT_EXPIRATION_MS:86400000}}")
     private long jwtExpirationMs;
 
+    @Value("${app.jwt.allow-generated-secret:true}")
+    private boolean allowGeneratedSecret;
+
     private SecretKey signingKey;
 
     @PostConstruct
     void init() {
         if (!StringUtils.hasText(jwtSecret)) {
+            if (!allowGeneratedSecret) {
+                throw new IllegalStateException("JWT_SECRET doit être configuré dans cet environnement");
+            }
             byte[] random = new byte[64];
             new SecureRandom().nextBytes(random);
             signingKey = Keys.hmacShaKeyFor(random);
